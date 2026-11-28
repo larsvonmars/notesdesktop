@@ -123,6 +123,13 @@ describe('classifyDiscordFailure', () => {
       disableUser: false,
     })
   })
+
+  it.each([301, 302, 307, 308])('treats %i redirects as dead', (status) => {
+    expect(classifyDiscordFailure(status)).toEqual({
+      kind: 'dead',
+      disableUser: false,
+    })
+  })
 })
 
 describe('parseRetryAfterSeconds', () => {

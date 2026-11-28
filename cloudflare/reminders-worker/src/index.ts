@@ -206,7 +206,9 @@ async function sendDiscord(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        redirect: 'error',
+        // Workers only supports "follow" or "manual". Canonical Discord URLs
+        // should never redirect, so treat any 3xx as a terminal failure below.
+        redirect: 'manual',
       },
       timeoutMs,
     )

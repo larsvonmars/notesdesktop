@@ -165,6 +165,11 @@ export function buildTestMessage(): DiscordPayload {
 }
 
 export function classifyDiscordFailure(status: number): DiscordFailure {
+  if (status >= 300 && status < 400) {
+    // Canonical Discord webhook URLs should not redirect. A 3xx means the
+    // stored URL is wrong or Discord changed the route; retrying will not help.
+    return { kind: 'dead', disableUser: false }
+  }
   if (status === 401 || status === 403 || status === 404) {
     return { kind: 'dead', disableUser: true }
   }

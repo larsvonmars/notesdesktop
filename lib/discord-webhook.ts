@@ -19,7 +19,8 @@ const DISCORD_WEBHOOK_HOSTS = new Set([
 /**
  * Legacy/canary client builds hand out URLs on other hosts. Incoming webhook
  * tokens are API resources rather than host-bound, so store and POST to the
- * canonical host. That also keeps the Worker's `redirect: 'error'` safe.
+ * canonical host. That also keeps the Worker's manual redirect handling
+ * predictable (Workers only supports `redirect: 'manual'` or `'follow'`).
  */
 const CANONICAL_WEBHOOK_HOST = 'discord.com'
 
