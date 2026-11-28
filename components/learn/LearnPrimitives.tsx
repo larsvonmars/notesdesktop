@@ -155,7 +155,7 @@ export function DailyProgressCard({
         barClassName={
           progress.goalMet
             ? 'bg-success'
-            : 'bg-gradient-to-r from-accent to-success'
+            : 'bg-accent'
         }
       />
       <div className="mt-2.5 flex items-center justify-between text-[11px] text-muted">

@@ -46,6 +46,7 @@ export interface Task {
   priority: TaskPriority
   status: TaskStatus
   due_date: string | null
+  due_all_day?: boolean
   start_date: string | null
   completed_at: string | null
   recurrence_pattern_id: string | null
@@ -420,6 +421,7 @@ export async function createTask(
     priority?: TaskPriority
     status?: TaskStatus
     dueDate?: Date
+    dueAllDay?: boolean
     startDate?: Date
     estimatedMinutes?: number
     isStarred?: boolean
@@ -455,6 +457,7 @@ export async function createTask(
       priority: options?.priority || 'medium',
       status: options?.status || 'todo',
       due_date: options?.dueDate?.toISOString() || null,
+      due_all_day: Boolean(options?.dueAllDay),
       start_date: options?.startDate?.toISOString() || null,
       estimated_minutes: options?.estimatedMinutes || null,
       is_starred: options?.isStarred || false,

@@ -272,7 +272,7 @@ The cron trigger is `* * * * *` (UTC, one-minute granularity). On the Workers Fr
 - Open **Tasks → Settings → Reminders → Discord reminders**, paste a webhook URL, save it, and press **Send test**. The Worker picks the request up within a minute.
 - Set a task due a few minutes from now with a short lead time; the reminder should arrive within one Worker tick.
 - Delete the webhook in Discord. The next delivery marks it dead, pauses Discord reminders, and surfaces the error in the settings card.
-- Tasks created without a due time use local noon as their due timestamp, so a 30-minute lead fires at 11:30.
+- Tasks created without a due time are all-day: they are stored at 00:00 local and Discord reminders are sent at 22:00 the day before (a 120-minute all-day lead).
 
 To test the scheduled handler locally:
 

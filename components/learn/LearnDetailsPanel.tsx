@@ -242,7 +242,7 @@ export function LearnDetailsPanel() {
                   barClassName={
                     stats.dailyGoalMet
                       ? 'bg-success'
-                      : 'bg-gradient-to-r from-accent to-success'
+                      : 'bg-accent'
                   }
                 />
                 <div className="mt-1.5 flex items-center justify-between text-[10px] text-muted">

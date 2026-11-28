@@ -111,7 +111,7 @@ export function StudyLayout({
               className={cn(
                 'h-1.5 flex-1 rounded-full transition-all duration-500',
                 index < currentIndex
-                  ? 'bg-gradient-to-r from-accent to-success'
+                  ? 'bg-accent'
                   : index === currentIndex
                     ? 'animate-pulse bg-accent/30'
                     : 'bg-surface-sunken'
@@ -354,7 +354,7 @@ export function ActionButton({
           'glass-btn-primary text-accent-foreground shadow-glow-sm hover:-translate-y-0.5',
         variant === 'secondary' && 'glass-btn text-foreground',
         variant === 'danger' &&
-          'border border-danger/30 bg-danger-light text-danger hover:bg-danger hover:text-white',
+          'border border-danger/30 bg-danger-light text-danger hover:bg-danger-solid hover:text-white',
         className
       )}
     >

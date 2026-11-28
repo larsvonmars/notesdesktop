@@ -1698,7 +1698,11 @@ function WorkspaceContent() {
           onBack={goBack}
           onForward={goForward}
           onOpenSearch={() => setCommandPaletteOpen(true)}
-          onCreateNote={(type) => handleNewNote(type)}
+          onCreateNote={
+            activeView === 'welcome'
+              ? undefined
+              : (type) => handleNewNote(type)
+          }
           primaryAction={
             activeView === 'learn'
               ? {
@@ -1724,7 +1728,7 @@ function WorkspaceContent() {
           onOpenLibrary={libraryHidden ? undefined : () => setWorkspaceNavOpen(true)}
         />
 
-        <main className="relative min-h-0 flex-1 overflow-hidden">
+        <main id="main-content" className="relative min-h-0 flex-1 overflow-hidden">
           {activeView === 'welcome' && (
             <div className="h-full overflow-hidden">
               <HomeDashboard

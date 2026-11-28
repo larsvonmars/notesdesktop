@@ -2013,7 +2013,7 @@ export default function SidebarTree({
     const modalOverlay = 'fixed inset-0 z-[70] flex items-center justify-center bg-[rgb(8_7_15_/_0.45)] p-4 backdrop-blur-sm animate-fade-in'
     const modalCard = 'glass-strong animate-rise-in w-full max-w-md rounded-3xl p-5'
     const ghostBtn = 'glass-btn h-9 px-4 text-[13px]'
-    const dangerBtn = 'focus-ring inline-flex h-9 items-center justify-center rounded-full bg-danger px-4 text-[13px] font-semibold text-background transition-opacity hover:opacity-90'
+    const dangerBtn = 'focus-ring inline-flex h-9 items-center justify-center rounded-full bg-danger-solid px-4 text-[13px] font-semibold text-danger-solid-foreground transition-opacity hover:opacity-90'
     const modalTitleCls = 'text-[15px] font-semibold tracking-[-0.01em] text-foreground'
     const modalSubCls = 'mt-0.5 text-[13px] leading-5 text-muted'
     const pickerRowCls = 'glass-row h-8 w-full gap-2.5 px-2 text-[13px]'

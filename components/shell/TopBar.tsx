@@ -336,7 +336,7 @@ export default function TopBar({
         <button
           type="button"
           onClick={onOpenSearch}
-          className="glass-input focus-ring flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full px-0 text-muted transition-colors hover:text-foreground xl:w-64 xl:justify-start xl:rounded-[10px] xl:px-3"
+          className="glass-input focus-ring flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-md px-0 text-muted transition-colors hover:text-foreground sm:h-9 sm:w-9 xl:w-64 xl:justify-start xl:px-3"
           aria-label={`Search notes and commands (${resolvedSearchShortcut})`}
           title={`Search notes and commands (${resolvedSearchShortcut})`}
         >
@@ -350,7 +350,7 @@ export default function TopBar({
         <button
           type="button"
           onClick={primaryAction.onClick}
-          className="glass-btn-primary focus-ring h-9 shrink-0 gap-1.5 px-3 lg:px-4"
+          className="glass-btn-primary focus-ring h-11 min-w-11 gap-1.5 px-3 sm:h-9 sm:min-w-0 lg:px-4"
           title={`${primaryAction.label} (${formatModShortcut(primaryAction.shortcut ?? 'N')})`}
           aria-label={`${primaryAction.label} (${formatModShortcut(primaryAction.shortcut ?? 'N')})`}
         >
@@ -366,7 +366,7 @@ export default function TopBar({
           <button
             type="button"
             onClick={() => onCreateNote()}
-            className="glass-btn-primary focus-ring h-9 gap-1.5 px-3 lg:px-4"
+            className="glass-btn-primary focus-ring h-11 min-w-11 gap-1.5 px-3 sm:h-9 sm:min-w-0 lg:px-4"
             title={`New note (${newNoteShortcut})`}
             aria-label={`New note (${newNoteShortcut})`}
           >

@@ -11,20 +11,19 @@ interface BadgeProps {
 }
 
 const variantClasses: Record<BadgeVariant, string> = {
-  default: 'border-[var(--border)] bg-[var(--surface-sunken)] text-foreground',
-  success: 'border-[var(--success-light)] bg-[var(--success-light)] text-success',
-  warning: 'border-[var(--warning-light)] bg-[var(--warning-light)] text-warning',
-  danger: 'border-[var(--danger-light)] bg-[var(--danger-light)] text-danger',
-  info: 'border-[var(--accent-light)] bg-[var(--accent-light)] text-accent',
+  default: 'border-border bg-surface-sunken text-muted',
+  success: 'border-transparent bg-success-light text-success',
+  warning: 'border-transparent bg-warning-light text-warning',
+  danger: 'border-transparent bg-danger-light text-danger',
+  info: 'border-transparent bg-accent-light text-accent',
 }
 
 function Badge({ children, variant = 'default', className = '' }: BadgeProps) {
   return (
     <span
       className={[
-        'inline-flex items-center gap-1 rounded-full border px-2.5 py-[3px]',
+        'inline-flex items-center gap-1 rounded-sm border px-2 py-0.5',
         'text-[11px] font-medium leading-4 tracking-[0.01em]',
-        'backdrop-blur-sm',
         variantClasses[variant],
         className,
       ].join(' ')}

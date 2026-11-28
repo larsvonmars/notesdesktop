@@ -50,7 +50,7 @@ function RailButton({ icon: Icon, label, shortcut, active, badge, onClick }: Rai
         <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={active ? 2.15 : 1.85} />
         {badge !== undefined && badge !== 0 && (
           <span
-            className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[9px] font-bold leading-none text-white shadow-sm"
+            className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[9px] font-bold leading-none text-[#1a1305] shadow-sm"
             aria-hidden="true"
           >
             {badge}
@@ -136,18 +136,14 @@ export default function AppRail({
         <button
           type="button"
           onClick={() => onNavigate('welcome')}
-          className="focus-ring group relative flex h-10 w-10 items-center justify-center rounded-2xl transition-colors hover:bg-surface-hover"
+          className="focus-ring flex h-10 w-10 items-center justify-center rounded-md transition-colors hover:bg-surface-hover"
           aria-label="MindViz Notes — go to Home"
           title="MindViz Notes"
         >
-          <span
-            aria-hidden="true"
-            className="absolute inset-0 rounded-2xl bg-accent-light opacity-0 blur-md transition-opacity duration-200 group-hover:opacity-100"
-          />
           <img
             src="/icon-192.png"
             alt=""
-            className="relative h-[30px] w-[30px] rounded-[9px] object-contain ring-1 ring-black/5 drop-shadow-sm dark:ring-white/10"
+            className="h-[30px] w-[30px] rounded-md object-contain ring-1 ring-border"
           />
         </button>
       </div>
@@ -215,7 +211,7 @@ export default function AppRail({
             <span className="nav-pill cursor-default" title={displayName}>
               <span
                 aria-hidden="true"
-                className="flex h-[30px] w-[30px] items-center justify-center overflow-hidden rounded-full text-[11px] font-semibold tracking-wide text-accent-foreground shadow-sm [background:var(--accent-gradient)]"
+                className="flex h-[30px] w-[30px] items-center justify-center overflow-hidden rounded-full bg-accent text-[11px] font-semibold tracking-wide text-accent-foreground"
               >
                 {initials || <UserRound className="h-4 w-4" aria-hidden="true" />}
               </span>
@@ -240,7 +236,7 @@ export default function AppRail({
             >
               <span
                 aria-hidden="true"
-                className="flex h-[30px] w-[30px] items-center justify-center overflow-hidden rounded-full text-[11px] font-semibold tracking-wide text-accent-foreground shadow-sm [background:var(--accent-gradient)]"
+                className="flex h-[30px] w-[30px] items-center justify-center overflow-hidden rounded-full bg-accent text-[11px] font-semibold tracking-wide text-accent-foreground"
               >
                 {initials || <UserRound className="h-4 w-4" aria-hidden="true" />}
               </span>

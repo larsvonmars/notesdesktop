@@ -3634,7 +3634,7 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
         <button
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => editorRef.current?.openSlashMenu()}
-          className={`focus-ring group fixed z-40 flex items-center justify-center rounded-full bg-accent text-accent-foreground shadow-[0_16px_34px_-14px_var(--accent-glow)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-accent-strong hover:shadow-[0_22px_46px_-14px_var(--accent-glow)] active:translate-y-0 ${
+          className={`focus-ring group fixed z-40 flex items-center justify-center rounded-full bg-accent text-accent-foreground shadow-md transition-colors duration-150 hover:bg-accent-strong ${
             isMobile ? 'bottom-20 right-4 h-14 w-14 touch-target safe-bottom' : 'bottom-24 h-14 w-14'
           }`}
           style={!isMobile ? { right: `calc(${rightSidebarOffset} + 24px)` } : undefined}

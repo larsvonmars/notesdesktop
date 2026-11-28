@@ -176,7 +176,7 @@ export default function ChatInput({
               <button
                 type="button"
                 onClick={() => removeAttachment(image.id)}
-                className="focus-ring absolute -right-1.5 -top-1.5 hidden h-5 w-5 items-center justify-center rounded-full bg-danger text-white group-hover/image:flex"
+                className="focus-ring absolute -right-1.5 -top-1.5 hidden h-5 w-5 items-center justify-center rounded-full bg-danger-solid text-danger-solid-foreground group-hover/image:flex"
                 aria-label={`Remove ${image.name}`}
               >
                 <X className="h-3 w-3" aria-hidden="true" />
@@ -364,7 +364,7 @@ export default function ChatInput({
             <button
               type="button"
               onClick={onStop}
-              className="focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-danger text-white transition-transform hover:bg-danger/90 active:scale-95"
+              className="focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-danger-solid text-danger-solid-foreground transition-transform hover:brightness-95 active:scale-95"
               aria-label="Stop generating"
               title="Stop generating"
             >
@@ -376,7 +376,7 @@ export default function ChatInput({
               onClick={onSubmit}
               disabled={!hasContent}
               className={cn(
-                'focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-accent text-white transition-transform',
+                'focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-foreground transition-transform',
                 'hover:bg-accent-strong active:scale-95 disabled:cursor-not-allowed disabled:opacity-35'
               )}
               aria-label="Send message"

@@ -59,6 +59,18 @@ describe('buildDueMessage', () => {
     expect(dueField?.value).toMatch(/^<t:\d+:R>$/)
   })
 
+  it('renders all-day tasks as a date rather than a midnight relative time', () => {
+    const built = buildDueMessage([
+      makeDelivery(0, {
+        due_all_day: true,
+        due_date: '2026-01-02T00:00:00.000Z',
+      }),
+    ])
+    const dueField = built.payload.embeds?.[0].fields?.find((field) => field.name === 'Due')
+    expect(dueField?.value).toContain(':D>')
+    expect(dueField?.value).toContain('all day')
+  })
+
   it('maps priority to a colour and label', () => {
     const built = buildDueMessage([makeDelivery(0, { task_priority: 'urgent' })])
     expect(built.payload.embeds?.[0].color).toBe(0xd93d5a)

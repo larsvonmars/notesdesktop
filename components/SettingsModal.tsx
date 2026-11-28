@@ -51,13 +51,13 @@ const fieldClass =
   'glass-input h-11 w-full rounded-xl px-3.5 text-sm text-foreground placeholder:text-muted'
 
 const primaryActionClass =
-  'glass-btn-primary inline-flex h-11 shrink-0 items-center justify-center rounded-full px-4 text-[13px] text-accent-foreground transition-[filter] duration-200 hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50'
+  'glass-btn-primary inline-flex h-11 shrink-0 items-center justify-center rounded-md px-4 text-[13px] text-accent-foreground transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50'
 
 const wideActionClass =
-  'glass-btn inline-flex h-11 w-full items-center justify-center rounded-full px-4 text-[13px] font-medium text-foreground transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50'
+  'glass-btn inline-flex h-11 w-full items-center justify-center rounded-md px-4 text-[13px] font-medium text-foreground transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50'
 
 const dangerWideActionClass =
-  'inline-flex h-11 w-full items-center justify-center rounded-full border border-[var(--border)] px-4 text-[13px] font-medium text-danger transition-colors duration-150 hover:bg-[var(--danger-light)] disabled:cursor-not-allowed disabled:opacity-50'
+  'inline-flex h-11 w-full items-center justify-center rounded-md border border-border px-4 text-[13px] font-medium text-danger transition-colors duration-150 hover:bg-danger-light disabled:cursor-not-allowed disabled:opacity-50'
 
 function SectionHeading({
   icon: Icon,
@@ -689,7 +689,7 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
                     <button
                       onClick={handleDeleteAccount}
                       disabled={isDeletingAccount || !user || deleteConfirmationText !== 'DELETE'}
-                      className="inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-danger px-4 text-[13px] font-semibold text-accent-foreground transition-[filter] duration-200 hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-danger-solid px-4 text-[13px] font-semibold text-danger-solid-foreground transition-colors duration-150 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
                       type="button"
                     >
                       {isDeletingAccount ? 'Deleting...' : 'Delete'}
@@ -836,7 +836,7 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
         <div className="shrink-0 border-t border-[var(--border)] bg-[var(--surface-sunken)] px-4 py-3.5 sm:px-6 sm:py-4">
           <button
             onClick={onClose}
-            className="glass-btn inline-flex h-10 w-full items-center justify-center rounded-full text-[13px] font-medium text-foreground transition-colors duration-150"
+            className="glass-btn inline-flex h-10 w-full items-center justify-center rounded-md text-[13px] font-medium text-foreground"
             type="button"
           >
             Done

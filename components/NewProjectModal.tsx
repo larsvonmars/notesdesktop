@@ -143,7 +143,7 @@ export default function NewProjectModal({ isOpen, onClose, onCreate }: NewProjec
           type="button"
           onClick={onClose}
           disabled={submitting}
-          className="glass-btn inline-flex h-9 items-center justify-center rounded-full px-4 text-[13px] font-medium text-foreground transition-colors duration-150 disabled:opacity-50"
+          className="glass-btn inline-flex h-9 items-center justify-center rounded-md px-4 text-[13px] font-medium text-foreground transition-colors duration-150 disabled:opacity-50"
         >
           Cancel
         </button>
@@ -151,7 +151,7 @@ export default function NewProjectModal({ isOpen, onClose, onCreate }: NewProjec
           type="button"
           onClick={() => void handleSubmit()}
           disabled={!canSubmit}
-          className="glass-btn-primary inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[13px] text-accent-foreground transition-[filter,transform] duration-200 hover:brightness-105 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-50"
+          className="glass-btn-primary inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 text-[13px] text-accent-foreground transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {submitting && <Loader2 size={14} className="animate-spin" />}
           {submitting ? 'Creating…' : 'Create project'}

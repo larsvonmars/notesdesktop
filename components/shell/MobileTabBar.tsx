@@ -59,13 +59,13 @@ export default function MobileTabBar({
 
   const tabClass = (active: boolean) =>
     cn(
-      'focus-ring flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition-colors',
+      'focus-ring flex flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1.5 text-[10px] font-medium transition-colors',
       active ? 'text-accent' : 'text-muted hover:text-foreground'
     )
 
   const iconWrapClass = (active: boolean) =>
     cn(
-      'flex h-7 w-12 items-center justify-center rounded-full transition-all duration-200',
+      'flex h-7 w-12 items-center justify-center rounded-md transition-colors duration-150',
       active ? 'bg-accent-light' : 'bg-transparent'
     )
 

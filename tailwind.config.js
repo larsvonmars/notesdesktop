@@ -31,6 +31,8 @@ module.exports = {
         'warning-light': 'var(--warning-light)',
         danger: 'var(--danger)',
         'danger-light': 'var(--danger-light)',
+        'danger-solid': 'var(--danger-solid)',
+        'danger-solid-foreground': 'var(--danger-solid-foreground)',
         // Neutral scale (used by editors and legacy surfaces)
         slate: {
           50:  '#fafafa',
@@ -78,20 +80,21 @@ module.exports = {
       },
       fontFamily: {
         sans: ['var(--font-inter)', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        display: ['var(--font-manrope)', 'Manrope', 'var(--font-inter)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        // One family for the interface and display sizes; weight and space carry hierarchy.
+        display: ['var(--font-inter)', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
       borderRadius: {
-        '4xl': '2rem',
-        '5xl': '2.5rem',
+        '4xl': '1.25rem',
+        '5xl': '1.5rem',
       },
       boxShadow: {
-        glass: 'var(--glass-shadow)',
-        'glass-lg': 'var(--glass-shadow-lg)',
-        'glass-sm': 'var(--glass-shadow-sm)',
-        glow: '0 0 0 3px var(--accent-glow)',
-        'glow-sm': '0 0 18px -4px var(--accent-glow)',
-        lift: '0 18px 40px -24px rgb(26 29 24 / 0.35)',
+        glass: 'var(--shadow-lg)',
+        'glass-lg': 'var(--shadow-lg)',
+        'glass-sm': 'var(--shadow-xs)',
+        glow: 'none',
+        'glow-sm': 'none',
+        lift: 'var(--shadow-md)',
       },
       backdropBlur: {
         xs: '2px',

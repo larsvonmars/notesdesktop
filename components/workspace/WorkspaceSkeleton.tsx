@@ -75,7 +75,7 @@ export default function WorkspaceSkeleton() {
           >
             <div className="skeleton-shimmer h-3.5 w-16 rounded-full sm:w-28" />
             <div className="skeleton-shimmer h-3 w-10 rounded-full sm:w-16" />
-            <div className="skeleton-shimmer ml-auto h-8 w-9 rounded-full md:w-52" />
+            <div className="skeleton-shimmer ml-auto h-8 w-9 rounded-md md:w-52" />
             <div className="skeleton-shimmer h-8 w-9 rounded-full" />
             <div className="skeleton-shimmer h-8 w-9 rounded-full" />
           </div>
@@ -112,8 +112,8 @@ export default function WorkspaceSkeleton() {
             </div>
 
             {/* Editor card */}
-            <main aria-hidden="true" className="min-w-0 flex-1 overflow-hidden p-2 sm:p-3">
-              <div className="glass-card flex h-full flex-col rounded-3xl p-5 sm:p-8">
+            <main id="main-content" aria-hidden="true" className="min-w-0 flex-1 overflow-hidden p-2 sm:p-3">
+              <div className="glass-card flex h-full flex-col rounded-lg p-5 sm:p-8">
                 <div className="flex items-center gap-2">
                   <div className="skeleton-shimmer h-6 w-20 rounded-full" />
                   <div className="skeleton-shimmer ml-auto h-7 w-7 rounded-lg" />
@@ -148,7 +148,7 @@ export default function WorkspaceSkeleton() {
         {Array.from({ length: 5 }).map((_, index) => (
           <div key={index} className="flex flex-col items-center gap-1.5">
             <div
-              className="skeleton-shimmer h-7 w-12 rounded-full"
+              className="skeleton-shimmer h-7 w-12 rounded-md"
               style={{ opacity: index === 0 ? 1 : 0.55 }}
             />
             <div className="skeleton-shimmer h-2 w-8 rounded-full opacity-60" />

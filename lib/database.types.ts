@@ -152,6 +152,7 @@ export type NotificationPreferencesRow = {
   toast_enabled: boolean
   sound_enabled: boolean
   task_due_reminder_minutes: number | null
+  all_day_reminder_minutes: number
   poll_interval_seconds: number | null
   notify_overdue: boolean
   quiet_hours_start: string | null
@@ -174,6 +175,7 @@ export type NotificationPreferencesInsert = {
   toast_enabled?: boolean
   sound_enabled?: boolean
   task_due_reminder_minutes?: number | null
+  all_day_reminder_minutes?: number
   poll_interval_seconds?: number | null
   notify_overdue?: boolean
   quiet_hours_start?: string | null

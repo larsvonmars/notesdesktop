@@ -357,7 +357,7 @@ export default function DiscordReminderSettings() {
 
             <div>
               <label className={LABEL_CLASS} htmlFor="discord-reminder-lead">
-                Notify before due
+                Notify before due (timed tasks)
               </label>
               <select
                 id="discord-reminder-lead"
@@ -372,6 +372,10 @@ export default function DiscordReminderSettings() {
                   </option>
                 ))}
               </select>
+              <p className="mt-1.5 text-[10px] leading-4 text-muted">
+                For timed tasks. All-day tasks are due at 00:00 and remind at 22:00 the
+                day before.
+              </p>
             </div>
 
             <div className="flex flex-wrap gap-2">

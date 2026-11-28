@@ -841,7 +841,7 @@ export default function SharedNoteView({ share }: SharedNoteViewProps) {
   }, [share.note_type, share.content])
 
   return (
-    <main className="page-aurora relative min-h-screen scroll-smooth px-4 pb-10 pt-5 text-foreground sm:px-6 lg:px-8">
+    <main id="main-content" className="page-aurora relative min-h-screen scroll-smooth px-4 pb-10 pt-5 text-foreground sm:px-6 lg:px-8">
       {/* Reading progress bar */}
       {share.note_type === 'rich-text' && (
         <div aria-hidden className="fixed inset-x-0 top-0 z-50 h-[3px]">

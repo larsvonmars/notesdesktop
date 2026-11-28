@@ -181,11 +181,11 @@ export default function NoteListPane({
       <div className="flex shrink-0 items-center gap-1.5 px-3 pb-2 pt-2.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-1.5">
-            <h2 className="truncate font-display text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+            <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-foreground">
               {title}
             </h2>
             {!isLoading ? (
-              <span className="shrink-0 rounded-full bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
+              <span className="shrink-0 rounded-sm bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
                 {notes.length}
               </span>
             ) : null}
@@ -308,18 +308,10 @@ export default function NoteListPane({
         </div>
       ) : flatNotes.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 pb-10 text-center">
-          <div className="relative flex h-16 w-16 items-center justify-center">
-            <span
-              className="absolute inset-0 rounded-2xl bg-accent-light blur-md"
-              aria-hidden="true"
-            />
-            <span className="glass flex h-14 w-14 items-center justify-center rounded-2xl">
-              <FileText className="h-6 w-6 text-accent" strokeWidth={1.6} aria-hidden="true" />
-            </span>
-          </div>
-          <p className="mt-4 font-display text-[15px] font-semibold text-foreground">
-            No notes yet
-          </p>
+          <span className="flex h-12 w-12 items-center justify-center rounded-md border border-border bg-surface-solid text-muted">
+            <FileText className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
+          </span>
+          <p className="mt-4 text-sm font-semibold text-foreground">No notes yet</p>
           <p className="mt-1 max-w-[230px] text-xs leading-5 text-muted">
             Notes you create in this view will appear here, newest first.
           </p>
@@ -344,8 +336,7 @@ export default function NoteListPane({
             <section key={group.id} aria-labelledby={`note-group-${group.id}`}>
               <h3
                 id={`note-group-${group.id}`}
-                className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--border)] px-2 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.09em] text-muted backdrop-blur-md"
-                style={{ backgroundColor: 'color-mix(in srgb, var(--background) 86%, transparent)' }}
+                className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-surface px-2 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.09em] text-muted"
               >
                 <span>{group.label}</span>
                 <span className="font-medium tabular-nums tracking-normal text-muted opacity-70">
@@ -377,7 +368,7 @@ export default function NoteListPane({
                         <span
                           aria-hidden="true"
                           className={cn(
-                            'flex shrink-0 items-center justify-center rounded-[9px] ring-1 ring-inset',
+                            'flex shrink-0 items-center justify-center rounded-md ring-1 ring-inset',
                             compact ? 'h-7 w-7' : 'h-8 w-8',
                             visual.tileClassName
                           )}

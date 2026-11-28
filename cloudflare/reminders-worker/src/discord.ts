@@ -12,6 +12,7 @@ export interface DueDelivery {
   task_title: string | null
   task_priority: string | null
   due_date: string
+  due_all_day?: boolean
   task_list_name: string | null
   webhook_url: string | null
   lead_minutes: number
@@ -111,10 +112,14 @@ export function buildDueMessage(deliveries: DueDelivery[]): BuiltDueMessage {
   ]
 
   const embeds: DiscordEmbed[] = included.map(({ delivery, due }) => {
+    const dueValue = delivery.due_all_day
+      ? `<t:${Math.floor(due.getTime() / 1000)}:D> · all day`
+      : `<t:${Math.floor(due.getTime() / 1000)}:R>`
+
     const fields: DiscordEmbedField[] = [
       {
         name: 'Due',
-        value: `<t:${Math.floor(due.getTime() / 1000)}:R>`,
+        value: dueValue,
         inline: true,
       },
       {

@@ -192,8 +192,8 @@
 
 /* ── 10. Scrollbar & selection in dark mode ── */
 .dark ::selection {
-  background: rgba(59, 143, 246, 0.35);
-  color: #f1f4ee;
+  background: var(--accent-light);
+  color: var(--foreground);
 }
 
 /* Scrollbar in dark mode is handled by the CSS variable tokens (--border-strong, --muted)

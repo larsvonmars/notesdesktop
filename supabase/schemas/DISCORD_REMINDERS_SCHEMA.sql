@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS public.notification_preferences (
   toast_enabled BOOLEAN DEFAULT TRUE,
   sound_enabled BOOLEAN DEFAULT FALSE,
   task_due_reminder_minutes INTEGER DEFAULT 30,
+  all_day_reminder_minutes INTEGER NOT NULL DEFAULT 120,
   poll_interval_seconds INTEGER DEFAULT 60,
   notify_overdue BOOLEAN DEFAULT TRUE,
   quiet_hours_start TIME,
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS public.notification_preferences (
 
 ALTER TABLE public.notification_preferences
   ADD COLUMN IF NOT EXISTS task_due_reminder_minutes INTEGER DEFAULT 30,
+  ADD COLUMN IF NOT EXISTS all_day_reminder_minutes INTEGER NOT NULL DEFAULT 120,
   ADD COLUMN IF NOT EXISTS discord_webhook_url TEXT,
   ADD COLUMN IF NOT EXISTS discord_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS discord_last_error TEXT,
@@ -46,7 +48,9 @@ COMMENT ON COLUMN public.notification_preferences.discord_webhook_url IS
 COMMENT ON COLUMN public.notification_preferences.discord_enabled IS
   'Set false by the worker after a terminal Discord error (401/403/404).';
 COMMENT ON COLUMN public.notification_preferences.task_due_reminder_minutes IS
-  'Minutes before a task due time that the Discord reminder is sent.';
+  'Minutes before a timed task due time that the Discord reminder is sent.';
+COMMENT ON COLUMN public.notification_preferences.all_day_reminder_minutes IS
+  'Minutes before 00:00 on an all-day task date that the Discord reminder is sent (120 = 22:00 the day before).';
 COMMENT ON COLUMN public.notification_preferences.discord_test_requested_at IS
   'Set by the UI to queue a test message; cleared atomically by the worker.';
 
@@ -90,6 +94,14 @@ CREATE POLICY "Users can update their own notification preferences"
 CREATE INDEX IF NOT EXISTS notification_preferences_discord_test_idx
   ON public.notification_preferences (discord_test_requested_at)
   WHERE discord_test_requested_at IS NOT NULL;
+
+-- All-day tasks are stored at 00:00 local time on their due date. The Worker
+-- applies all_day_reminder_minutes (default 120) instead of the timed lead.
+ALTER TABLE public.tasks
+  ADD COLUMN IF NOT EXISTS due_all_day BOOLEAN NOT NULL DEFAULT FALSE;
+
+COMMENT ON COLUMN public.tasks.due_all_day IS
+  'When true, due_date is midnight at the start of the due date and the all-day reminder lead applies.';
 
 -- Speeds up the once-a-minute "what is due?" scan. The existing
 -- tasks_due_date_idx remains available for other queries.
@@ -135,6 +147,10 @@ ALTER TABLE public.discord_delivery_log ENABLE ROW LEVEL SECURITY;
 -- ---------------------------------------------------------------------------
 -- 3. Claim due reminders
 -- ---------------------------------------------------------------------------
+-- The return type changes when columns are added, so drop/recreate instead of
+-- CREATE OR REPLACE (which cannot alter an existing function's return type).
+DROP FUNCTION IF EXISTS public.claim_due_discord_notifications(INTEGER);
+
 CREATE OR REPLACE FUNCTION public.claim_due_discord_notifications(
   batch_size INTEGER DEFAULT 30
 )
@@ -145,6 +161,7 @@ RETURNS TABLE (
   task_title TEXT,
   task_priority TEXT,
   due_date TIMESTAMP WITH TIME ZONE,
+  due_all_day BOOLEAN,
   task_list_name TEXT,
   webhook_url TEXT,
   lead_minutes INTEGER,
@@ -187,7 +204,14 @@ BEGIN
     AND NOT t.is_archived
     AND t.due_date IS NOT NULL
     AND t.due_date > now() - INTERVAL '2 minutes'
-    AND t.due_date - make_interval(mins => COALESCE(p.task_due_reminder_minutes, 30)) <= now()
+    AND (
+      CASE
+        WHEN t.due_all_day THEN
+          t.due_date - make_interval(mins => COALESCE(p.all_day_reminder_minutes, 120))
+        ELSE
+          t.due_date - make_interval(mins => COALESCE(p.task_due_reminder_minutes, 30))
+      END
+    ) <= now()
   ON CONFLICT (dedupe_key) DO NOTHING;
 
   -- Claim pending/retry rows and reclaim stale leases atomically. FOR UPDATE
@@ -227,9 +251,13 @@ BEGIN
     t.title,
     t.priority,
     t.due_date,
+    t.due_all_day,
     tl.name,
     p.discord_webhook_url,
-    COALESCE(p.task_due_reminder_minutes, 30),
+    CASE
+      WHEN t.due_all_day THEN COALESCE(p.all_day_reminder_minutes, 120)
+      ELSE COALESCE(p.task_due_reminder_minutes, 30)
+    END,
     c.attempts
   FROM claimed AS c
   JOIN public.tasks AS t ON t.id = c.task_id
