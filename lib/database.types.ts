@@ -144,6 +144,52 @@ export type ProjectsUpdate = {
   archived_at?: string | null
 }
 
+export type NotificationPreferencesRow = {
+  id: string
+  user_id: string
+  enabled: boolean
+  native_enabled: boolean
+  toast_enabled: boolean
+  sound_enabled: boolean
+  task_due_reminder_minutes: number | null
+  poll_interval_seconds: number | null
+  notify_overdue: boolean
+  quiet_hours_start: string | null
+  quiet_hours_end: string | null
+  discord_webhook_url: string | null
+  discord_enabled: boolean
+  discord_last_error: string | null
+  discord_last_error_at: string | null
+  discord_last_success_at: string | null
+  discord_test_requested_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type NotificationPreferencesInsert = {
+  id?: string
+  user_id: string
+  enabled?: boolean
+  native_enabled?: boolean
+  toast_enabled?: boolean
+  sound_enabled?: boolean
+  task_due_reminder_minutes?: number | null
+  poll_interval_seconds?: number | null
+  notify_overdue?: boolean
+  quiet_hours_start?: string | null
+  quiet_hours_end?: string | null
+  discord_webhook_url?: string | null
+  discord_enabled?: boolean
+  discord_last_error?: string | null
+  discord_last_error_at?: string | null
+  discord_last_success_at?: string | null
+  discord_test_requested_at?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export type NotificationPreferencesUpdate = Partial<NotificationPreferencesInsert>
+
 export type LearnDeckRow = {
   id: string
   user_id: string
@@ -253,6 +299,12 @@ export type Database = {
         Row: ProjectsRow
         Insert: ProjectsInsert
         Update: ProjectsUpdate
+        Relationships: []
+      }
+      notification_preferences: {
+        Row: NotificationPreferencesRow
+        Insert: NotificationPreferencesInsert
+        Update: NotificationPreferencesUpdate
         Relationships: []
       }
       learn_decks: {

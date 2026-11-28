@@ -1,0 +1,9 @@
+# Copy to .dev.vars for `wrangler dev --config cloudflare/reminders-worker/wrangler.toml`.
+# In production set both as Worker secrets; do not commit real values.
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+
+# Optional local overrides (the deployed values live in wrangler.toml [vars]).
+REMINDER_BATCH_SIZE=30
+DISCORD_TEST_BATCH_SIZE=3
+DISCORD_TIMEOUT_MS=8000
