@@ -1,0 +1,18 @@
+{
+  // The reminders worker is its own package with its own dependencies
+  // (`cf`, `wrangler`), so it is type-checked separately from the Next app.
+  // Run with: npx tsc -p cloudflare/reminders-worker/tsconfig.json
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true
+  },
+  "include": ["cloudflare.config.ts", "src/**/*.ts"]
+}
