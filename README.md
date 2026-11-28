@@ -231,6 +231,17 @@ The webhook URL is stored in plain text in the user's own `notification_preferen
 
 Worker source and config are in `cloudflare/reminders-worker/`.
 
+The Worker also has a `cloudflare.config.ts` and a local `package.json` for the Cloudflare CLI (`cf`). From `cloudflare/reminders-worker/`:
+
+```bash
+npm install
+npx cf deploy --secrets-file /path/to/reminders-secrets.env
+```
+
+`--secrets-file` accepts a `.env` or JSON file and must contain `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; keep that file outside the repository. The deploy uploads the Worker, binds both secrets, and applies the `* * * * *` cron trigger. Use `npx cf` so the pinned local CLI is used, and pass `--secrets-file` on redeploys as well. `npx cf workers secrets list` verifies the bindings, and `npx cf workers get notesdesktop-reminders` shows the Worker.
+
+The Wrangler commands below are the alternative path. If you deploy with `cf`, provide the secrets through `--secrets-file`, not the `wrangler secret put` commands.
+
 ```bash
 npx wrangler secret put SUPABASE_URL --config cloudflare/reminders-worker/wrangler.toml
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config cloudflare/reminders-worker/wrangler.toml
@@ -243,6 +254,8 @@ Optional vars in `cloudflare/reminders-worker/wrangler.toml`:
 - `REMINDER_BATCH_SIZE` — due deliveries claimed per tick (default `30`, max `40`)
 - `DISCORD_TEST_BATCH_SIZE` — queued test messages per tick (default `3`, max `5`)
 - `DISCORD_TIMEOUT_MS` — Discord request timeout (default `8000`)
+
+With `cf`, the Worker uses the code defaults for these three values; the `wrangler.toml` vars apply to the Wrangler path.
 
 ### 3) Run and deploy
 

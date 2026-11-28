@@ -48,3 +48,6 @@ next-env.d.ts
 # cloudflare worker local secrets
 cloudflare/ai-worker/.dev.vars
 cloudflare/reminders-worker/.dev.vars
+cloudflare/reminders-worker/node_modules/
+cloudflare/reminders-worker/.cloudflare/
+cloudflare/reminders-worker/.wrangler/
