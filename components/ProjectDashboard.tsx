@@ -34,6 +34,7 @@ import {
   updateProjectQuickLinks,
 } from '@/lib/projects'
 import { getTasks, type Task } from '@/lib/tasks'
+import { subscribeToPlannerDataChanged } from '@/lib/planner/events'
 import {
   getNoteTypePresentation,
   type NoteTypeIconKey,
@@ -193,6 +194,9 @@ export default function ProjectDashboard({
 }: ProjectDashboardProps) {
   // ── State ───────────────────────────────────────────────────────────────
   const [tasks, setTasks] = useState<Task[]>([])
+  // Stable clock for deadline badges; refreshed once a minute so "days left"
+  // does not read Date.now() during render.
+  const [now, setNow] = useState(() => Date.now())
   const [isLoadingTasks, setIsLoadingTasks] = useState(true)
   // Note bodies for word counts are loaded only while this dashboard is open,
   // not during normal workspace startup.
@@ -204,6 +208,11 @@ export default function ProjectDashboard({
   const [editingDescription, setEditingDescription] = useState(false)
   const [descriptionDraft, setDescriptionDraft] = useState(project.description ?? '')
   const descriptionRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const linkLabelRef = useRef<HTMLInputElement>(null)
 
   // ── Derived data ────────────────────────────────────────────────────────
@@ -286,6 +295,11 @@ export default function ProjectDashboard({
     () => tasks.filter(t => t.status === 'completed').length,
     [tasks]
   )
+  /** Cancelled tasks are excluded from completion percentages. */
+  const completionBase = useMemo(
+    () => tasks.filter(t => t.status !== 'cancelled').length,
+    [tasks]
+  )
 
   const taskStatusCounts = useMemo(() => {
     const counts: Record<string, number> = {}
@@ -328,6 +342,28 @@ export default function ProjectDashboard({
         if (!cancelled) setIsLoadingTasks(false)
       })
     return () => { cancelled = true }
+  }, [project.id])
+
+  // Chat tools can change tasks while this dashboard is open.
+  useEffect(() => {
+    let cancelled = false
+    let timer: number | null = null
+    const unsubscribe = subscribeToPlannerDataChanged(() => {
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        void getTasks({ projectId: project.id, includeCompleted: true })
+          .then((data) => {
+            if (!cancelled) setTasks(data)
+          })
+          .catch(() => undefined)
+      }, 150)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+      if (timer !== null) window.clearTimeout(timer)
+    }
   }, [project.id])
 
   // ── Sync quick links from prop ──────────────────────────────────────────
@@ -388,7 +424,7 @@ export default function ProjectDashboard({
     return <Icon size={size} style={{ color: typeInk(pres) }} />
   }
 
-  const completionPct = tasks.length > 0 ? Math.round((completedTaskCount / tasks.length) * 100) : 0
+  const completionPct = completionBase > 0 ? Math.round((completedTaskCount / completionBase) * 100) : 0
 
   // ── Layout ──────────────────────────────────────────────────────────────
   return (
@@ -626,7 +662,7 @@ export default function ProjectDashboard({
                           {completionPct}%
                         </div>
                         <div className="text-xs text-muted">
-                          {completedTaskCount} of {tasks.length} completed
+                          {completedTaskCount} of {completionBase} completed
                         </div>
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {Object.entries(taskStatusCounts).map(([status, count]) => (
@@ -691,7 +727,7 @@ export default function ProjectDashboard({
                         <div className="space-y-1">
                           {upcomingTasks.map(task => {
                             const due = new Date(task.due_date!)
-                            const daysLeft = Math.ceil((due.getTime() - Date.now()) / 86400000)
+                            const daysLeft = Math.ceil((due.getTime() - now) / 86400000)
                             const isOverdue = daysLeft < 0
                             const isUrgent = daysLeft >= 0 && daysLeft <= 2
                             return (

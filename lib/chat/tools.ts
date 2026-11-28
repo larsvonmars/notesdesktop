@@ -19,7 +19,7 @@ import {
 } from '@/lib/notes'
 import type { Note, NoteSummary, NoteType } from '@/lib/notes'
 import { createFolder, getFolders } from '@/lib/folders'
-import { createProject, getProjects, updateProject } from '@/lib/projects'
+import { createProject, getProjects, moveNoteToProject, updateProject } from '@/lib/projects'
 import {
   completeTask,
   createTask,
@@ -29,8 +29,18 @@ import {
   updateTask,
 } from '@/lib/tasks'
 import type { Task, TaskPriority, TaskStatus } from '@/lib/tasks'
-import { createEvent, deleteEvent, getEvents, updateEvent } from '@/lib/events'
-import type { CalendarEvent } from '@/lib/events'
+import {
+  createEvent,
+  deleteEvent,
+  getEvent,
+  getEvents,
+  getRecurrencePatterns,
+  getTimetableEntries,
+  setEventRecurrence,
+  updateEvent,
+} from '@/lib/events'
+import type { CalendarEvent, RecurrenceInput, TimetableEntry } from '@/lib/events'
+import { describeRecurrence, expandCalendarEvents, formatTime } from '@/lib/planner/date-utils'
 import { stripHtmlForAI, textToHtml } from '@/lib/ai'
 import {
   createCards as createLearnCards,
@@ -46,6 +56,11 @@ import {
   updateDeck as updateLearnDeck,
 } from '@/lib/learn/decks'
 import { getUserStats as getLearnStats } from '@/lib/learn/stats'
+import { normalizeMindmapData } from '@/lib/mindmap/normalization'
+import type { MindmapData } from '@/lib/mindmap/types'
+import { notifyPlannerDataChanged } from '@/lib/planner/events'
+import { readPdfNote } from './pdf-ocr'
+import { fetchWebPage, searchWeb } from './web-tools'
 
 export interface ChatToolDefinition {
   type: 'function'
@@ -63,6 +78,13 @@ export interface ChatToolContext {
 
 export interface ChatToolSpec {
   definition: ChatToolDefinition
+  /** The engine asks the UI for explicit approval before executing this tool. */
+  requiresConfirmation?: boolean
+  /** Resolve the actual target so the confirmation names the right item. */
+  preview?: (
+    args: Record<string, unknown>,
+    ctx: ChatToolContext,
+  ) => Promise<string | null>
   execute: (args: Record<string, unknown>, ctx: ChatToolContext) => Promise<string>
 }
 
@@ -144,7 +166,7 @@ function extractNoteText(note: Pick<Note, 'note_type' | 'content'>): string {
 
   if (note.note_type === 'drawing') return '[Drawing note — no text content]'
   if (note.note_type === 'pdf-annotation') {
-    return '[PDF annotation note — open it in the app to read the document]'
+    return '[PDF note — use read_pdf_note to extract selectable text and OCR scanned pages]'
   }
 
   try {
@@ -163,7 +185,11 @@ function extractNoteText(note: Pick<Note, 'note_type' | 'content'>): string {
         if (!node) return
         const text = typeof node.text === 'string' ? node.text : ''
         const description = typeof node.description === 'string' ? node.description : ''
-        if (text) lines.push(`${'  '.repeat(depth)}- ${text}${description ? ` — ${description}` : ''}`)
+        if (text) {
+          lines.push(
+            `${'  '.repeat(depth)}- ${text} [node id: ${node.id}]${description ? ` — ${description}` : ''}`,
+          )
+        }
         const children = Array.isArray(node.children) ? node.children : []
         for (const childId of children) {
           if (typeof childId === 'string') walk(childId, depth + 1)
@@ -210,11 +236,39 @@ function extractNoteText(note: Pick<Note, 'note_type' | 'content'>): string {
 }
 
 function summariseEvent(event: CalendarEvent): string {
+  // Recurring occurrences carry a synthetic id; expose the parent id so
+  // update_event/delete_event can act on the series (or its source event).
+  const sourceId = (event as CalendarEvent & { source_event_id?: string }).source_event_id
+  const id = sourceId ?? event.id
   return [
-    `- ${event.title}  [id: ${event.id}]`,
+    `- ${event.title}  [id: ${id}]`,
     `  starts: ${formatDate(event.start_time)}`,
     `  ends: ${formatDate(event.end_time)}${event.is_all_day ? ' (all day)' : ''}`,
+    sourceId ? '  recurring occurrence' : '',
     event.location ? `  location: ${event.location}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+function describeTimetableRecurrence(entry: TimetableEntry): string {
+  const { recurrence_pattern: pattern } = entry
+  if (!pattern) return 'Recurring (pattern details unavailable)'
+  const recurrence = describeRecurrence(pattern)
+  if (pattern.frequency !== 'weekly' || pattern.days_of_week?.length) return recurrence
+
+  const weekday = new Date(entry.start_time).toLocaleDateString(undefined, { weekday: 'long' })
+  return `${recurrence} on ${weekday}`
+}
+
+function summariseTimetableEntry(entry: TimetableEntry): string {
+  return [
+    `- ${entry.title}  [id: ${entry.id}]`,
+    `  repeats: ${describeTimetableRecurrence(entry)}`,
+    `  time: ${formatTime(new Date(entry.start_time))}–${formatTime(new Date(entry.end_time))} (planner display; event timezone: ${entry.timezone})`,
+    entry.location ? `  location: ${entry.location}` : '',
+    entry.category ? `  category: ${entry.category}` : '',
+    entry.description ? `  notes: ${entry.description.slice(0, 200)}` : '',
   ]
     .filter(Boolean)
     .join('\n')
@@ -268,6 +322,17 @@ async function resolveDeckId(args: Record<string, unknown>): Promise<string | nu
   return decks.find((deck) => deck.title.toLowerCase().includes(title))?.id ?? null
 }
 
+async function resolveCardId(args: Record<string, unknown>): Promise<string | null> {
+  const explicit = str(args.cardId ?? args.card_id)
+  if (explicit) return explicit
+  const deckId = await resolveDeckId(args)
+  const front = str(args.front).toLowerCase()
+  if (!deckId || !front) return null
+  const cards = await getCardsByDeck(deckId)
+  const exact = cards.find((card) => card.front.toLowerCase() === front)
+  return exact?.id ?? cards.find((card) => card.front.toLowerCase().includes(front))?.id ?? null
+}
+
 async function resolveEventId(args: Record<string, unknown>): Promise<string | null> {
   const explicit = str(args.eventId ?? args.event_id)
   if (explicit) return explicit
@@ -286,6 +351,7 @@ async function resolveEventId(args: Record<string, unknown>): Promise<string | n
 interface MindmapBranch {
   text: string
   description?: string
+  parentId?: string
   children?: MindmapBranch[]
 }
 
@@ -309,6 +375,7 @@ function parseMindmapBranches(value: unknown, depth = 1): MindmapBranch[] {
     branches.push({
       text,
       description: str(record.description) || undefined,
+      parentId: str(record.parentId) || undefined,
       children: parseMindmapBranches(record.children, depth + 1),
     })
   }
@@ -564,6 +631,120 @@ const readNote: ChatToolSpec = {
       '',
       truncate(text || '(empty note)', 12000),
     ].join('\n')
+  },
+}
+
+const readPdfNoteTool: ChatToolSpec = {
+  definition: {
+    type: 'function',
+    function: {
+      name: 'read_pdf_note',
+      description:
+        'Read a PDF annotation note. Extracts selectable PDF text and uses DeepSeek Vision OCR for scanned pages. By default OCRs up to six scanned pages; pass page numbers to choose pages.',
+      parameters: {
+        type: 'object',
+        properties: {
+          noteId: { type: 'string', description: 'PDF note id from list_notes or search_notes' },
+          noteTitle: { type: 'string', description: 'PDF note title when its id is unknown' },
+          pages: {
+            type: 'array',
+            items: { type: 'integer', minimum: 1 },
+            description: 'Optional 1-based page numbers to OCR (maximum six).',
+          },
+        },
+        required: [],
+      },
+    },
+  },
+  execute: async (args, ctx) => {
+    const noteId = await resolveNoteId(args)
+    if (!noteId) return 'Error: PDF note not found. Use list_notes or search_notes first.'
+    const note = await getNote(noteId)
+    if (!note) return `Error: no note with id ${noteId}.`
+    if (note.note_type !== 'pdf-annotation') {
+      return `Error: "${note.title}" is a ${note.note_type} note, not a PDF annotation note.`
+    }
+
+    if (args.pages !== undefined && !Array.isArray(args.pages)) {
+      return 'Error: pages must be an array of 1-based page numbers.'
+    }
+    const rawPages = Array.isArray(args.pages) ? args.pages : []
+    if (
+      rawPages.length > 6 ||
+      rawPages.some((page) => typeof page !== 'number' || !Number.isInteger(page) || page < 1)
+    ) {
+      return 'Error: provide at most six positive integer page numbers.'
+    }
+    const requestedPages = rawPages as number[]
+    const result = await readPdfNote(note.content, requestedPages, ctx.signal)
+    return [
+      `# ${note.title || 'Untitled PDF'} (${result.totalPages} pages)`,
+      result.ocrPages.length > 0 ? `OCR completed for pages: ${result.ocrPages.join(', ')}.` : '',
+      result.extractedTextTruncated ? 'Selectable PDF text was truncated at 30,000 characters.' : '',
+      result.skippedOcrPages.length > 0
+        ? `Scanned pages not OCRed in this request: ${result.skippedOcrPages.join(', ')}. Call read_pdf_note with page numbers to read them.`
+        : '',
+      '',
+      truncate(result.text || '(No selectable text or OCR text was found.)', 10_000),
+    ]
+      .filter((line) => line !== '')
+      .join('\n')
+  },
+}
+
+const searchWebTool: ChatToolSpec = {
+  definition: {
+    type: 'function',
+    function: {
+      name: 'search_web',
+      description:
+        'Search the live web using DeepSeek Search. Use for current facts and external research. Returns source URLs and summaries; use fetch_web_page to read a result in full.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'A focused web search query (1–128 characters)' },
+          count: { type: 'number', minimum: 1, maximum: 10, description: 'Number of results to return (default 5)' },
+          originalQuestion: { type: 'string', description: "The user's original question, for search relevance" },
+        },
+        required: ['query'],
+      },
+    },
+  },
+  execute: async (args) => {
+    const query = str(args.query)
+    if (!query || [...query].length > 128) return 'Error: query must contain 1–128 characters.'
+    return searchWeb(query, num(args.count, 5, 1, 10), str(args.originalQuestion) || undefined)
+  },
+}
+
+const fetchWebPageTool: ChatToolSpec = {
+  definition: {
+    type: 'function',
+    function: {
+      name: 'fetch_web_page',
+      description:
+        'Fetch and read a web page using DeepSeek Fetch. Use a URL from search_web results or one supplied by the user.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'HTTP or HTTPS page URL (maximum 8192 characters)' },
+        },
+        required: ['url'],
+      },
+    },
+  },
+  execute: async (args) => {
+    const url = str(args.url)
+    if (!url || [...url].length > 8192) return 'Error: provide a valid HTTP or HTTPS URL (maximum 8192 characters).'
+    try {
+      const parsed = new URL(url)
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+        return 'Error: provide a valid HTTP or HTTPS URL without credentials.'
+      }
+    } catch {
+      return 'Error: provide a valid HTTP or HTTPS URL.'
+    }
+    return fetchWebPage(url)
   },
 }
 
@@ -838,6 +1019,7 @@ const createTaskTool: ChatToolSpec = {
       noteId: noteId ?? undefined,
     })
 
+    notifyPlannerDataChanged()
     return `Created task "${task.title}" [id: ${task.id}]${dueDate ? ` due ${formatDate(dueDate.toISOString())}` : ''}.`
   },
 }
@@ -870,7 +1052,10 @@ const completeTaskTool: ChatToolSpec = {
     }
 
     const task = await completeTask(taskId)
-    return `Completed "${task.title}".`
+    notifyPlannerDataChanged()
+    if (task.status === 'completed') return `Completed "${task.title}".`
+    // Recurring tasks advance to their next occurrence instead of completing.
+    return `Checked off this occurrence of "${task.title}". Next due ${formatDate(task.due_date)}.`
   },
 }
 
@@ -1093,8 +1278,20 @@ const updateNoteTool: ChatToolSpec = {
     if (folderName && !folderId) return `Error: no folder named "${args.folder}".`
     if (projectName && !projectId) return `Error: no project named "${args.project}".`
 
-    if (folderName || projectName) {
-      await moveNote(noteId, folderId, undefined, projectName ? projectId : undefined)
+    if (folderName && folderId) {
+      // A folder already carries its project. Refuse a contradictory request
+      // instead of creating a note whose folder and project disagree.
+      if (projectId) {
+        const folder = (await getFolders()).find((candidate) => candidate.id === folderId)
+        if ((folder?.project_id ?? null) !== projectId) {
+          return `Error: folder "${folderName}" does not belong to project "${projectName}". Move the note into the folder or the project, not both.`
+        }
+      }
+      await moveNote(noteId, folderId)
+    } else if (projectId) {
+      // Keep the note's current folder: the UI's "move to project" only changes
+      // the project, and passing folder=null here used to eject it to the root.
+      await moveNoteToProject(noteId, projectId)
     }
 
     const title = str(args.title)
@@ -1119,6 +1316,15 @@ const updateNoteTool: ChatToolSpec = {
 }
 
 const deleteNoteTool: ChatToolSpec = {
+  requiresConfirmation: true,
+  preview: async (args) => {
+    const noteId = await resolveNoteId(args)
+    if (!noteId) return null
+    const note = await getNote(noteId).catch(() => null)
+    return note
+      ? `Delete the note “${note.title || 'Untitled'}” (id: ${noteId})? This cannot be undone.`
+      : null
+  },
   definition: {
     type: 'function',
     function: {
@@ -1215,6 +1421,197 @@ const createMindmapNoteTool: ChatToolSpec = {
       note_type: 'mindmap',
     })
     return `Created mindmap note "${note.title}" [id: ${note.id}] with ${branches.length} branch${branches.length === 1 ? '' : 'es'}.`
+  },
+}
+
+const updateMindmapNoteTool: ChatToolSpec = {
+  definition: {
+    type: 'function',
+    function: {
+      name: 'update_mindmap_note',
+      description:
+        'Edit an existing mindmap without replacing its canvas data. Rename it, change the root or node text/descriptions by node id, and add nested branches under an existing node. Read the mindmap first.',
+      parameters: {
+        type: 'object',
+        properties: {
+          noteId: { type: 'string', description: 'Mindmap note id from list_notes or search_notes' },
+          noteTitle: { type: 'string', description: 'Mindmap title when its id is unknown' },
+          title: { type: 'string', description: 'Optional new note title' },
+          root: { type: 'string', description: 'Optional replacement text for the central/root node' },
+          nodeUpdates: {
+            type: 'array',
+            description: 'Existing nodes to edit, addressed by the node ids returned by read_note.',
+            items: {
+              type: 'object',
+              properties: {
+                nodeId: { type: 'string' },
+                text: { type: 'string' },
+                description: { type: 'string' },
+              },
+              required: ['nodeId'],
+            },
+          },
+          addBranches: {
+            type: 'array',
+            description: 'New branches to append. Each can include nested children and an optional existing parentId.',
+            items: {
+              type: 'object',
+              properties: {
+                parentId: { type: 'string', description: 'Existing parent node id; defaults to the root node' },
+                text: { type: 'string' },
+                description: { type: 'string' },
+                children: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      text: { type: 'string' },
+                      description: { type: 'string' },
+                    },
+                    required: ['text'],
+                  },
+                },
+              },
+              required: ['text'],
+            },
+          },
+        },
+        required: [],
+      },
+    },
+  },
+  execute: async (args) => {
+    const noteId = await resolveNoteId(args)
+    if (!noteId) return 'Error: mindmap note not found. Use list_notes or search_notes first.'
+    const note = await getNote(noteId)
+    if (!note) return `Error: no note with id ${noteId}.`
+    if (note.note_type !== 'mindmap') {
+      return `Error: "${note.title}" is a ${note.note_type} note, not a mindmap.`
+    }
+
+    let rawData: unknown
+    try {
+      rawData = JSON.parse(note.content)
+    } catch {
+      return `Error: "${note.title}" has invalid mindmap data and was not changed.`
+    }
+    if (
+      !rawData ||
+      typeof rawData !== 'object' ||
+      Array.isArray(rawData) ||
+      typeof (rawData as Record<string, unknown>).rootId !== 'string' ||
+      !(rawData as Record<string, unknown>).nodes ||
+      typeof (rawData as Record<string, unknown>).nodes !== 'object'
+    ) {
+      return `Error: "${note.title}" has invalid mindmap data and was not changed.`
+    }
+
+    const mindmap = normalizeMindmapData(rawData as MindmapData)
+    const root = mindmap.nodes[mindmap.rootId]
+    const rootText = str(args.root)
+    if (rootText) root.text = rootText.slice(0, 80)
+
+    let updatedNodes = 0
+    if (args.nodeUpdates !== undefined && !Array.isArray(args.nodeUpdates)) {
+      return 'Error: nodeUpdates must be an array.'
+    }
+    const nodeUpdates = Array.isArray(args.nodeUpdates) ? args.nodeUpdates : []
+    if (nodeUpdates.length > 100) return 'Error: update at most 100 mindmap nodes at a time.'
+    for (const value of nodeUpdates) {
+      if (!value || typeof value !== 'object') return 'Error: each node update must include a nodeId.'
+      const update = value as Record<string, unknown>
+      const nodeId = str(update.nodeId)
+      if (!nodeId || !mindmap.nodes[nodeId]) return `Error: mindmap node "${nodeId || '(missing)'}" was not found.`
+      if (
+        (update.text !== undefined && typeof update.text !== 'string') ||
+        (update.description !== undefined && typeof update.description !== 'string') ||
+        (update.text === undefined && update.description === undefined)
+      ) {
+        return `Error: node update for "${nodeId}" must contain text and/or description strings.`
+      }
+    }
+    for (const value of nodeUpdates) {
+      const update = value as Record<string, unknown>
+      const nodeId = str(update.nodeId)
+      const node = mindmap.nodes[nodeId]
+      let changed = false
+      if (typeof update.text === 'string' && update.text.trim()) {
+        node.text = update.text.trim().slice(0, 120)
+        changed = true
+      }
+      if (typeof update.description === 'string') {
+        node.description = update.description.trim().slice(0, 300)
+        changed = true
+      }
+      if (changed) updatedNodes += 1
+    }
+
+    if (args.addBranches !== undefined && !Array.isArray(args.addBranches)) {
+      return 'Error: addBranches must be an array.'
+    }
+    const rawBranches = Array.isArray(args.addBranches) ? args.addBranches : []
+    const branches = parseMindmapBranches(rawBranches)
+    if (branches.length !== rawBranches.length) {
+      return 'Error: every added branch must have a non-empty text label.'
+    }
+    for (const branch of branches) {
+      if (branch.parentId && !mindmap.nodes[branch.parentId]) {
+        return `Error: parent mindmap node "${branch.parentId}" was not found.`
+      }
+    }
+    let addedNodes = 0
+    let nextId = 0
+    const addBranch = (parentId: string, branch: MindmapBranch, depth: number) => {
+      const parent = mindmap.nodes[parentId]
+      if (!parent || depth > MAX_MINDMAP_DEPTH) return
+
+      let id = ''
+      do {
+        nextId += 1
+        id = `node-chat-${Date.now()}-${nextId}`
+      } while (mindmap.nodes[id])
+
+      const angle = -Math.PI + ((parent.children.length + 1) * Math.PI * 2) / Math.max(4, parent.children.length + 2)
+      const radius = depth === 1 ? 230 : 140
+      const node = {
+        id,
+        text: branch.text.slice(0, 120),
+        x: parent.x + Math.cos(angle) * radius,
+        y: parent.y + Math.sin(angle) * radius,
+        parentId,
+        children: [] as string[],
+        collapsed: false,
+        color: MINDMAP_COLORS[(Object.keys(mindmap.nodes).length) % MINDMAP_COLORS.length],
+        description: branch.description?.slice(0, 300) ?? '',
+        attachments: [],
+      }
+      mindmap.nodes[id] = node
+      parent.children.push(id)
+      addedNodes += 1
+      for (const child of branch.children ?? []) addBranch(id, child, depth + 1)
+    }
+
+    for (const branch of branches) {
+      const parentId = branch.parentId || mindmap.rootId
+      addBranch(parentId, branch, 1)
+    }
+
+    const title = str(args.title)
+    const changed = Boolean(rootText || updatedNodes || addedNodes || title)
+    if (!changed) return 'Nothing to update: provide a new title, root text, nodeUpdates or addBranches.'
+
+    await updateNote(noteId, {
+      ...(title ? { title } : {}),
+      content: JSON.stringify(mindmap),
+    })
+    return `Updated mindmap "${title || note.title}" [id: ${noteId}]: ${[
+      rootText ? 'root text changed' : '',
+      updatedNodes ? `${updatedNodes} node${updatedNodes === 1 ? '' : 's'} edited` : '',
+      addedNodes ? `${addedNodes} branch node${addedNodes === 1 ? '' : 's'} added` : '',
+      title ? 'renamed' : '',
+    ]
+      .filter(Boolean)
+      .join(', ')}.`
   },
 }
 
@@ -1517,11 +1914,20 @@ const updateTaskTool: ChatToolSpec = {
 
     if (Object.keys(updates).length === 0) return 'Nothing to update: provide at least one field.'
     const task = await updateTask(taskId, updates)
+    notifyPlannerDataChanged()
     return `Updated task "${task.title}" [id: ${task.id}].`
   },
 }
 
 const deleteTaskTool: ChatToolSpec = {
+  requiresConfirmation: true,
+  preview: async (args) => {
+    const taskId = await resolveTaskId(args)
+    if (!taskId) return null
+    const tasks = await getTasks({ includeCompleted: true })
+    const task = tasks.find((candidate) => candidate.id === taskId)
+    return `Delete the task “${task?.title ?? taskId}” (id: ${taskId})? This cannot be undone.`
+  },
   definition: {
     type: 'function',
     function: {
@@ -1551,6 +1957,7 @@ const deleteTaskTool: ChatToolSpec = {
     const tasks = await getTasks({ includeCompleted: true })
     const task = tasks.find((candidate) => candidate.id === taskId)
     await deleteTask(taskId)
+    notifyPlannerDataChanged()
     return `Deleted task "${task?.title || taskId}".`
   },
 }
@@ -1583,16 +1990,103 @@ const listEventsTool: ChatToolSpec = {
 
     const limit = num(args.limit, 30, 1, 100)
     const query = str(args.query).toLowerCase()
-    const events = await getEvents({ startDate: from, endDate: to })
+    // Include recurring templates and expand their occurrences, otherwise a
+    // weekly series created months ago is invisible in the requested window.
+    const [events, patterns] = await Promise.all([
+      getEvents({
+        startDate: from,
+        endDate: to,
+        includeRecurring: true,
+        includeCancelled: true,
+      }),
+      getRecurrencePatterns().catch(() => []),
+    ])
+    const expanded = expandCalendarEvents(events, patterns, from, to).filter((event) => {
+      if (event.is_cancelled) return false
+      // `includeRecurring` returns templates outside the window; keep only
+      // occurrences that actually fall inside the requested range.
+      const time = new Date(event.start_time).getTime()
+      return time >= from.getTime() && time <= to.getTime()
+    })
     const filtered = query
-      ? events.filter((event) => event.title.toLowerCase().includes(query))
-      : events
+      ? expanded.filter((event) => event.title.toLowerCase().includes(query))
+      : expanded
     if (filtered.length === 0) return 'No events matched.'
     return [
       `${filtered.length} event${filtered.length === 1 ? '' : 's'} (showing ${Math.min(limit, filtered.length)}):`,
       ...filtered.slice(0, limit).map(summariseEvent),
     ].join('\n')
   },
+}
+
+const listTimetableEntriesTool: ChatToolSpec = {
+  definition: {
+    type: 'function',
+    function: {
+      name: 'list_timetable_entries',
+      description:
+        'List recurring parent events from the planner timetable, including their repeat pattern, weekdays, times and location. Use this for questions about regular weekly routines or recurring schedule entries; use list_events for dated calendar events and upcoming occurrences.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: 'Optional keyword matched against title, location, category and recurrence pattern',
+          },
+          limit: {
+            type: 'number',
+            minimum: 1,
+            maximum: 100,
+            description: 'Maximum entries to return (default 100)',
+          },
+        },
+        required: [],
+      },
+    },
+  },
+  execute: async (args) => {
+    const entries = await getTimetableEntries()
+    const query = str(args.query).toLowerCase()
+    const filtered = query
+      ? entries.filter((entry) => {
+          const haystack = [
+            entry.title,
+            entry.location ?? '',
+            entry.category ?? '',
+            describeTimetableRecurrence(entry),
+          ].join(' ').toLowerCase()
+          return haystack.includes(query)
+        })
+      : entries
+    if (filtered.length === 0) return 'No recurring timetable entries matched.'
+
+    const limit = num(args.limit, 100, 1, 100)
+    return [
+      `${filtered.length} recurring timetable entr${filtered.length === 1 ? 'y' : 'ies'} (showing ${Math.min(limit, filtered.length)}):`,
+      ...filtered.slice(0, limit).map(summariseTimetableEntry),
+    ].join('\n')
+  },
+}
+
+function recurrenceFromArgs(args: Record<string, unknown>): RecurrenceInput | null {
+  const frequency = str(args.frequency)
+  if (!frequency) return null
+  if (!['daily', 'weekly', 'monthly', 'yearly'].includes(frequency)) return null
+  const daysOfWeek = Array.isArray(args.daysOfWeek)
+    ? (args.daysOfWeek as unknown[])
+        .map((value) => Number(value))
+        .filter((value) => Number.isInteger(value) && value >= 0 && value <= 6)
+    : null
+  return {
+    frequency: frequency as RecurrenceInput['frequency'],
+    interval: num(args.interval, 1, 1, 99),
+    daysOfWeek: daysOfWeek && daysOfWeek.length > 0 ? daysOfWeek : null,
+    dayOfMonth:
+      args.dayOfMonth === undefined ? null : num(args.dayOfMonth, 1, 1, 31),
+    monthOfYear:
+      args.monthOfYear === undefined ? null : num(args.monthOfYear, 1, 1, 12),
+    endDate: str(args.recurrenceEnd) || null,
+  }
 }
 
 const createEventTool: ChatToolSpec = {
@@ -1614,6 +2108,20 @@ const createEventTool: ChatToolSpec = {
           project: { type: 'string', description: 'Optional project name to link' },
           noteId: { type: 'string', description: 'Optional note id to link' },
           noteTitle: { type: 'string', description: 'Optional note title to link when the id is unknown' },
+          frequency: {
+            type: 'string',
+            enum: ['daily', 'weekly', 'monthly', 'yearly'],
+            description: 'Optional repeat frequency. Omit for a one-off event.',
+          },
+          interval: { type: 'number', minimum: 1, maximum: 99, description: 'Repeat every N periods (default 1)' },
+          daysOfWeek: {
+            type: 'array',
+            items: { type: 'number', minimum: 0, maximum: 6 },
+            description: 'For weekly repeats: weekdays (0 = Sunday … 6 = Saturday)',
+          },
+          dayOfMonth: { type: 'number', minimum: 1, maximum: 31, description: 'For monthly/yearly repeats' },
+          monthOfYear: { type: 'number', minimum: 1, maximum: 12, description: 'For yearly repeats' },
+          recurrenceEnd: { type: 'string', description: 'Optional last date of the series' },
         },
         required: ['title', 'start'],
       },
@@ -1640,7 +2148,7 @@ const createEventTool: ChatToolSpec = {
       return 'Error: the linked note could not be found.'
     }
 
-    const event = await createEvent(title, start, end, {
+    let event = await createEvent(title, start, end, {
       description: str(args.description) || undefined,
       location: str(args.location) || undefined,
       isAllDay: allDay,
@@ -1648,7 +2156,10 @@ const createEventTool: ChatToolSpec = {
       projectId: projectId ?? undefined,
       noteId: noteId ?? undefined,
     })
-    return `Created event "${event.title}" [id: ${event.id}] from ${formatDate(event.start_time)} to ${formatDate(event.end_time)}.`
+    const recurrence = recurrenceFromArgs(args)
+    if (recurrence) event = await setEventRecurrence(event.id, recurrence)
+    notifyPlannerDataChanged()
+    return `Created event "${event.title}" [id: ${event.id}] from ${formatDate(event.start_time)} to ${formatDate(event.end_time)}${recurrence ? ` repeating ${recurrence.frequency}` : ''}.`
   },
 }
 
@@ -1669,6 +2180,20 @@ const updateEventTool: ChatToolSpec = {
           description: { type: 'string', description: 'New description' },
           location: { type: 'string', description: 'New location' },
           allDay: { type: 'boolean', description: 'Whether the event lasts all day' },
+          frequency: {
+            type: 'string',
+            enum: ['daily', 'weekly', 'monthly', 'yearly', 'none'],
+            description: 'Set the repeat frequency, or "none" to stop repeating',
+          },
+          interval: { type: 'number', minimum: 1, maximum: 99 },
+          daysOfWeek: {
+            type: 'array',
+            items: { type: 'number', minimum: 0, maximum: 6 },
+            description: 'For weekly repeats: weekdays (0 = Sunday … 6 = Saturday)',
+          },
+          dayOfMonth: { type: 'number', minimum: 1, maximum: 31 },
+          monthOfYear: { type: 'number', minimum: 1, maximum: 12 },
+          recurrenceEnd: { type: 'string' },
         },
         required: [],
       },
@@ -1696,12 +2221,43 @@ const updateEventTool: ChatToolSpec = {
     }
     if (Object.keys(updates).length === 0) return 'Nothing to update: provide at least one field.'
 
-    const event = await updateEvent(eventId, updates)
-    return `Updated event "${event.title}" [id: ${event.id}].`
+    let event = await updateEvent(eventId, updates)
+
+    const frequency = str(args.frequency)
+    if (frequency) {
+      const existing = await getEvent(eventId)
+      if (frequency === 'none') {
+        event = await setEventRecurrence(
+          eventId,
+          null,
+          existing?.recurrence_pattern_id ?? null,
+        )
+      } else {
+        const recurrence = recurrenceFromArgs(args)
+        if (!recurrence) return 'Error: unsupported recurrence frequency.'
+        event = await setEventRecurrence(
+          eventId,
+          recurrence,
+          existing?.recurrence_pattern_id ?? null,
+        )
+      }
+    }
+
+    notifyPlannerDataChanged()
+    return `Updated event "${event.title}" [id: ${event.id}]${frequency ? ` (repeat: ${frequency})` : ''}.`
   },
 }
 
 const deleteEventTool: ChatToolSpec = {
+  requiresConfirmation: true,
+  preview: async (args) => {
+    const eventId = await resolveEventId(args)
+    if (!eventId) return null
+    const event = await getEvent(eventId).catch(() => null)
+    return event
+      ? `Delete the event “${event.title}” on ${formatDate(event.start_time)} (id: ${eventId})? This cannot be undone.`
+      : null
+  },
   definition: {
     type: 'function',
     function: {
@@ -1729,6 +2285,7 @@ const deleteEventTool: ChatToolSpec = {
     const eventId = await resolveEventId(args)
     if (!eventId) return 'Error: event not found.'
     await deleteEvent(eventId)
+    notifyPlannerDataChanged()
     return `Deleted event [id: ${eventId}].`
   },
 }
@@ -1813,6 +2370,12 @@ const updateLearnCardTool: ChatToolSpec = {
 }
 
 const deleteLearnCardTool: ChatToolSpec = {
+  requiresConfirmation: true,
+  preview: async (args) => {
+    const cardId = await resolveCardId(args)
+    if (!cardId) return null
+    return `Delete flashcard ${cardId}? This cannot be undone.`
+  },
   definition: {
     type: 'function',
     function: {
@@ -1884,6 +2447,16 @@ const updateLearnDeckTool: ChatToolSpec = {
 }
 
 const deleteLearnDeckTool: ChatToolSpec = {
+  requiresConfirmation: true,
+  preview: async (args) => {
+    const deckId = await resolveDeckId(args)
+    if (!deckId) return null
+    const decks = await getLearnDecks()
+    const deck = decks.find((candidate) => candidate.id === deckId)
+    return deck
+      ? `Delete the Learn deck “${deck.title}” and all ${deck.cardCount} card${deck.cardCount === 1 ? '' : 's'} (id: ${deckId})? This cannot be undone.`
+      : null
+  },
   definition: {
     type: 'function',
     function: {
@@ -1964,11 +2537,15 @@ export const BASE_CHAT_TOOLS: Record<string, ChatToolSpec> = {
   list_notes: listNotes,
   search_notes: searchNotesTool,
   read_note: readNote,
+  read_pdf_note: readPdfNoteTool,
+  search_web: searchWebTool,
+  fetch_web_page: fetchWebPageTool,
   create_note: createNoteTool,
   append_to_note: appendToNote,
   update_note: updateNoteTool,
   delete_note: deleteNoteTool,
   create_mindmap_note: createMindmapNoteTool,
+  update_mindmap_note: updateMindmapNoteTool,
   create_data_sheet_note: createDataSheetNoteTool,
   create_bullet_journal_note: createBulletJournalNoteTool,
   create_folder: createFolderTool,
@@ -1981,6 +2558,7 @@ export const BASE_CHAT_TOOLS: Record<string, ChatToolSpec> = {
   delete_task: deleteTaskTool,
   get_task_stats: getTaskStatsTool,
   list_events: listEventsTool,
+  list_timetable_entries: listTimetableEntriesTool,
   create_event: createEventTool,
   update_event: updateEventTool,
   delete_event: deleteEventTool,
@@ -2004,18 +2582,27 @@ export const CHAT_TOOL_GROUPS: Record<string, string[]> = {
     'list_notes',
     'search_notes',
     'read_note',
+    'read_pdf_note',
     'create_note',
     'append_to_note',
     'update_note',
     'delete_note',
     'create_mindmap_note',
+    'update_mindmap_note',
     'create_data_sheet_note',
     'create_bullet_journal_note',
     'create_folder',
   ],
   tasks: ['list_tasks', 'create_task', 'complete_task', 'update_task', 'delete_task', 'get_task_stats'],
   projects: ['list_projects', 'list_folders', 'create_project', 'update_project'],
-  calendar: ['list_events', 'create_event', 'update_event', 'delete_event', 'get_current_date'],
+  calendar: [
+    'list_events',
+    'list_timetable_entries',
+    'create_event',
+    'update_event',
+    'delete_event',
+    'get_current_date',
+  ],
   learn: [
     'list_decks',
     'create_deck',
@@ -2030,6 +2617,7 @@ export const CHAT_TOOL_GROUPS: Record<string, string[]> = {
   ],
   workspace: ['get_workspace_overview', 'list_projects', 'list_folders', 'get_task_stats'],
   datetime: ['get_current_date'],
+  web: ['search_web', 'fetch_web_page'],
 }
 
 export const CHAT_TOOL_GROUP_NAMES = Object.keys(CHAT_TOOL_GROUPS)

@@ -87,6 +87,9 @@ export default function WorkspaceSidebar({
   onCloseMobileNav,
   onEnsureNotesView,
   onOpenProjectDashboard,
+  onOpenFileExplorer,
+  onOpenArchive,
+  onOpenTasks,
   onOpenSettings,
   onOpenWelcome,
   onOpenLearn,
@@ -127,6 +130,26 @@ export default function WorkspaceSidebar({
       onOpenLearn()
       onCloseMobileNav()
     },
+    onOpenFileExplorer: () => {
+      onOpenFileExplorer()
+      onCloseMobileNav()
+    },
+    onOpenArchive: () => {
+      onOpenArchive()
+      onCloseMobileNav()
+    },
+    onOpenTasks: () => {
+      onOpenTasks()
+      onCloseMobileNav()
+    },
+    onOpenWelcome: () => {
+      onOpenWelcome()
+      onCloseMobileNav()
+    },
+    onOpenSettings: () => {
+      onOpenSettings()
+      onCloseMobileNav()
+    },
     onOpenCommandPalette: () => {
       onOpenCommandPalette()
       onCloseMobileNav()
@@ -156,29 +179,38 @@ export default function WorkspaceSidebar({
           badges={learnBadge !== undefined ? { learn: learnBadge } : undefined}
         />
 
-        {!hideLibrary && (
-          <aside
-            aria-label="Library"
-            aria-hidden={sidebarCollapsed || undefined}
-            className={cn(
-              'glass-subtle flex h-full shrink-0 flex-col overflow-hidden border-y-0 border-l-0 transition-[width] duration-300 ease-soft',
-              sidebarCollapsed ? 'w-0 border-r-0' : 'w-[var(--library-width,300px)]'
-            )}
-          >
-            {!sidebarCollapsed ? (
-              activeView === 'learn' ? (
-                <LearnSidebar />
-              ) : (
-                <SidebarTree
-                  {...sharedTreeProps}
-                  dense
-                  collapsed={false}
-                  onToggleCollapsed={onToggleCollapsed}
-                />
-              )
-            ) : null}
-          </aside>
-        )}
+        <aside
+          aria-label="Library"
+          aria-hidden={sidebarCollapsed || hideLibrary || undefined}
+          className={cn(
+            'glass-subtle h-full shrink-0 flex-col overflow-hidden border-y-0 border-l-0 transition-[width] duration-300 ease-soft',
+            hideLibrary
+              ? 'hidden'
+              : sidebarCollapsed
+                ? 'flex w-0 border-r-0'
+                : 'flex w-[var(--library-width,300px)]'
+          )}
+        >
+            {/*
+              Keep the library tree mounted while collapsed or while Learn is
+              open: unmounting it discarded expanded folders, filters and search
+              state, so returning to Notes always showed a collapsed tree.
+            */}
+            <div
+              className={cn(
+                'h-full',
+                sidebarCollapsed || activeView === 'learn' ? 'hidden' : 'block'
+              )}
+            >
+              <SidebarTree
+                {...sharedTreeProps}
+                dense
+                collapsed={false}
+                onToggleCollapsed={onToggleCollapsed}
+              />
+            </div>
+            {!sidebarCollapsed && activeView === 'learn' ? <LearnSidebar /> : null}
+        </aside>
 
         {!hideLibrary && sidebarCollapsed ? (
           <button
@@ -195,8 +227,6 @@ export default function WorkspaceSidebar({
     )
   }
 
-  if (!mobileOpen) return null
-
   const swipeHandlers = {
     onTouchStart: (event: TouchEvent) => {
       if (event.touches.length !== 1) return
@@ -211,7 +241,10 @@ export default function WorkspaceSidebar({
   }
 
   return (
-    <>
+    <div
+      className={cn('fixed inset-0 z-[80]', mobileOpen ? undefined : 'hidden')}
+      aria-hidden={mobileOpen ? undefined : true}
+    >
       <button
         type="button"
         tabIndex={-1}
@@ -249,18 +282,18 @@ export default function WorkspaceSidebar({
 
         <div className="glass-divider shrink-0" aria-hidden="true" />
 
-        {/* Library tree (SidebarTree owns the local filter field) */}
+        {/* Library tree (SidebarTree owns the local filter field). Keep it
+            mounted while Learn is open so expansion/filter state survives. */}
         <div className="min-h-0 flex-1 overflow-hidden">
-          {activeView === 'learn' ? (
-            <LearnSidebar onNavigate={onCloseMobileNav} />
-          ) : (
+          <div className={cn('h-full', activeView === 'learn' ? 'hidden' : 'block')}>
             <SidebarTree
               {...sharedTreeProps}
               collapsed={false}
               onToggleCollapsed={onCloseMobileNav}
               showHeader={false}
             />
-          )}
+          </div>
+          {activeView === 'learn' ? <LearnSidebar onNavigate={onCloseMobileNav} /> : null}
         </div>
 
         {/* Footer: identity, appearance, settings, sign out */}
@@ -318,6 +351,6 @@ export default function WorkspaceSidebar({
           </button>
         </div>
       </aside>
-    </>
+    </div>
   )
 }
