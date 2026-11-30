@@ -145,7 +145,7 @@ export default function KeyboardShortcutsHelp({ isOpen, onClose }: KeyboardShort
         <ModalFooter>
           <button
             onClick={onClose}
-            className="glass-btn-primary inline-flex h-10 w-full items-center justify-center rounded-full text-[13px] text-accent-foreground transition-[filter] duration-200 hover:brightness-105"
+            className="glass-btn-primary inline-flex h-10 w-full items-center justify-center rounded-md text-[13px] text-accent-foreground"
             type="button"
           >
             Got it!

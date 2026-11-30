@@ -433,22 +433,7 @@ export default function ProjectDashboard({
     <div className="h-full w-full overflow-y-auto scroll-thin">
       <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:pb-12">
         {/* ────── Hero Banner ────── */}
-        <div className="glass animate-rise-in relative overflow-hidden rounded-3xl">
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: `linear-gradient(135deg, ${project.color}26 0%, ${project.color}0d 48%, transparent 100%)`,
-            }}
-          />
-          <div
-            className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full opacity-20 blur-3xl"
-            style={{ backgroundColor: project.color }}
-          />
-          <div
-            className="pointer-events-none absolute -bottom-16 -left-20 h-48 w-48 rounded-full opacity-10 blur-3xl"
-            style={{ backgroundColor: project.color }}
-          />
-
+        <div className="animate-rise-in relative overflow-hidden rounded-xl border border-border bg-surface-solid">
           <div className="relative px-5 pb-6 pt-4 sm:px-7 sm:pb-7 sm:pt-5">
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <button

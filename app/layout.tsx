@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, Manrope } from 'next/font/google'
+import { Inter } from 'next/font/google'
 import './globals.css'
 import { AuthProvider } from '@/lib/auth-context'
 import { ThemeProvider } from '@/lib/theme-context'
@@ -11,13 +11,6 @@ import ErrorBoundary from '@/components/ErrorBoundary'
 const inter = Inter({
   subsets: ['latin'],
   variable: '--font-inter',
-  display: 'swap',
-})
-
-const manrope = Manrope({
-  subsets: ['latin'],
-  variable: '--font-manrope',
-  weight: ['400', '500', '600', '700', '800'],
   display: 'swap',
 })
 
@@ -41,8 +34,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover', // enables safe-area-inset env() on iOS
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f1f3ee' },
-    { media: '(prefers-color-scheme: dark)', color: '#090b08' },
+    { media: '(prefers-color-scheme: light)', color: '#f6f5f0' },
+    { media: '(prefers-color-scheme: dark)', color: '#121410' },
   ],
 }
 
@@ -52,7 +45,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${manrope.variable}`}>
+    <html lang="en" suppressHydrationWarning className={inter.variable}>
       <head>
         {/* Inline script to apply dark class before first paint — prevents flash */}
         <script
@@ -62,6 +55,9 @@ export default function RootLayout({
         />
       </head>
       <body className="safe-top bg-background font-sans text-foreground antialiased">
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
         <WebViewPolyfillsInitializer />
         <ThemeProvider>
           <AuthProvider>

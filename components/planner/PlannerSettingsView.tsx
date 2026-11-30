@@ -11,6 +11,7 @@ import {
   Wand2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import DiscordReminderSettings from './DiscordReminderSettings'
 import type {
   NotificationSettings,
   PlannerDisplayPreferences,
@@ -204,7 +205,7 @@ export default function PlannerSettingsView({
           icon={BellRing}
           tone="warning"
           title="Reminders"
-          subtitle="In-app reminders appear while Notes is open."
+          subtitle="In-app reminders appear while Notes is open. Discord delivery is configured below."
         />
         <div className="mt-3 space-y-3">
           <ToggleSwitch
@@ -274,6 +275,8 @@ export default function PlannerSettingsView({
           </div>
         </div>
       </section>
+
+      <DiscordReminderSettings />
 
       <section className="glass-card p-4">
         <SectionCardHeader

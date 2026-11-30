@@ -25,7 +25,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Sparkles,
   Table2,
   Target,
   TrendingUp,
@@ -132,26 +131,15 @@ export interface HomeDashboardProps {
 interface SectionHeaderProps {
   icon: LucideIcon
   title: string
-  iconClassName: string
   children?: ReactNode
   className?: string
 }
 
-function SectionHeader({
-  icon: Icon,
-  title,
-  iconClassName,
-  children,
-  className = '',
-}: SectionHeaderProps) {
+function SectionHeader({ icon: Icon, title, children, className = '' }: SectionHeaderProps) {
   return (
     <div className={`flex flex-wrap items-center justify-between gap-2 px-5 pb-3 pt-4 ${className}`}>
       <div className="flex min-w-0 items-center gap-2.5">
-        <span
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${iconClassName}`}
-        >
-          <Icon size={14} />
-        </span>
+        <Icon size={15} className="shrink-0 text-muted" aria-hidden />
         <h2 className="truncate text-sm font-semibold tracking-[-0.01em] text-foreground">{title}</h2>
       </div>
       {children}
@@ -161,7 +149,7 @@ function SectionHeader({
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl bg-surface-hover px-3 py-2">
+    <div className="rounded-md border border-border bg-surface-sunken px-3 py-2">
       <div className="text-base font-semibold tabular-nums text-foreground">{value}</div>
       <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted">{label}</div>
     </div>
@@ -179,12 +167,12 @@ function AgendaTaskRow({ task, now, onComplete, onOpen }: AgendaTaskRowProps) {
   const hasTarget = Boolean(task.note_id || task.project_id)
 
   return (
-    <li className="group flex items-center gap-2.5 rounded-xl px-2 py-2 transition-colors hover:bg-surface-hover">
+    <li className="group flex items-center gap-2.5 rounded-md px-2 py-2 transition-colors hover:bg-surface-hover">
       <button
         type="button"
         onClick={() => onComplete(task)}
         aria-label={`Complete ${task.title}`}
-        className="focus-ring flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-border-strong text-transparent transition-colors hover:border-accent hover:bg-accent-light hover:text-accent"
+        className="focus-ring flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-sm border border-border-strong text-transparent transition-colors hover:border-accent hover:bg-accent-light hover:text-accent"
       >
         <Check size={11} />
       </button>
@@ -231,7 +219,7 @@ function AgendaEventRow({ event, now, onOpen }: AgendaEventRowProps) {
   const hasTarget = Boolean(event.note_id || event.project_id)
 
   return (
-    <li className="flex items-center gap-2.5 rounded-xl px-2 py-2 transition-colors hover:bg-surface-hover">
+    <li className="flex items-center gap-2.5 rounded-md px-2 py-2 transition-colors hover:bg-surface-hover">
       <span className="w-12 shrink-0 text-[10px] font-medium tabular-nums text-muted">
         {formatEventTime(event.start_time, event.is_all_day)}
       </span>
@@ -691,37 +679,44 @@ export default function HomeDashboard({
   return (
     <div className="h-full overflow-y-auto scroll-thin">
       <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12">
-        <header className="animate-rise-in">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+        <header>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
             {formatHomeDate(now)}
           </p>
-          <h1 className="mt-1.5 flex flex-wrap items-baseline gap-x-1 font-display text-[28px] font-semibold tracking-[-0.02em] text-foreground sm:text-3xl">
-            <span className="text-gradient">
-              {greeting.text}
-              {userName ? `, ${userName}` : ''}
-            </span>
-            <span aria-hidden className="text-2xl">
-              {greeting.emoji}
-            </span>
+          <h1 className="mt-1.5 text-[1.75rem] font-semibold tracking-[-0.025em] text-foreground sm:text-[2rem]">
+            {greeting.text}
+            {userName ? `, ${userName}` : ''}
           </h1>
           <p className="mt-1.5 max-w-xl text-sm leading-6 text-muted">
             Here&apos;s what deserves your attention today.
           </p>
         </header>
 
-        <div className="animate-rise-in mt-5 flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onNewNote} className="glass-btn-primary h-11 sm:h-9">
+        <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <button
+            type="button"
+            onClick={onNewNote}
+            className="col-span-2 inline-flex h-11 items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent-strong sm:col-auto sm:h-9"
+          >
             <Plus size={15} />
             New note
           </button>
-          <button type="button" onClick={onCreateProject} className="glass-btn h-11 sm:h-9">
+          <button
+            type="button"
+            onClick={onCreateProject}
+            className="glass-btn h-11 justify-center gap-1.5 px-2 text-xs sm:h-9 sm:justify-start sm:gap-2 sm:px-3 sm:text-[13px]"
+          >
             <Layers size={14} />
             New project
           </button>
-          <button type="button" onClick={onOpenSearch} className="glass-btn h-11 sm:h-9">
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className="glass-btn h-11 justify-center gap-1.5 px-2 text-xs sm:h-9 sm:justify-start sm:gap-2 sm:px-3 sm:text-[13px]"
+          >
             <Search size={14} />
             Search
-            <kbd className="kbd">{formatModShortcut('K')}</kbd>
+            <kbd className="kbd hidden sm:inline-flex">{formatModShortcut('K')}</kbd>
           </button>
           {onOpenChat ? (
             <button type="button" onClick={onOpenChat} className="glass-btn h-11 sm:h-9">
@@ -733,16 +728,20 @@ export default function HomeDashboard({
             <ListTodo size={14} />
             Planner
             {dueTodayCount > 0 && (
-              <span className="rounded-full bg-accent-light px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-accent">
+              <span className="rounded-sm bg-accent-light px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-accent">
                 {dueTodayCount}
               </span>
             )}
           </button>
-          <button type="button" onClick={onOpenLearn} className="glass-btn h-11 sm:h-9">
+          <button
+            type="button"
+            onClick={onOpenLearn}
+            className="glass-btn h-11 justify-center gap-1.5 px-2 text-xs sm:h-9 sm:justify-start sm:gap-2 sm:px-3 sm:text-[13px]"
+          >
             <GraduationCap size={14} />
             Learn
             {learnStats && learnStats.streak > 0 && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-warning-light px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-warning">
+              <span className="inline-flex items-center gap-0.5 rounded-sm bg-warning-light px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-warning">
                 <Flame size={9} />
                 {learnStats.streak}
               </span>
@@ -750,12 +749,10 @@ export default function HomeDashboard({
           </button>
         </div>
 
-        <section className="glass-card animate-rise-in mt-6 overflow-hidden">
+        <section className="glass-card mt-6 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-accent-light text-accent">
-                <Zap size={14} />
-              </span>
+              <Zap size={15} className="shrink-0 text-muted" aria-hidden />
               <h2 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
                 Quick capture
               </h2>
@@ -810,8 +807,8 @@ export default function HomeDashboard({
 
           <div className="glass-divider" />
 
-          <div className="flex flex-wrap items-center gap-1.5 px-5 py-3">
-            <span className="mr-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+          <div className="grid grid-cols-2 gap-1.5 px-5 py-3 sm:flex sm:flex-wrap sm:items-center">
+            <span className="col-span-2 mr-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
               Start new
             </span>
             {getOrderedNoteTypePresentations().map((presentation) => {
@@ -821,7 +818,7 @@ export default function HomeDashboard({
                   key={presentation.id}
                   type="button"
                   onClick={() => onCreateNote(presentation.id)}
-                  className="glass-btn h-9 gap-1.5 px-2.5 text-[11px] font-medium"
+                  className="glass-btn h-9 justify-center gap-1.5 px-2.5 text-[11px] font-medium sm:justify-start"
                 >
                   <Icon size={12} style={{ color: typeInk(presentation) }} />
                   {presentation.pickerLabel}
@@ -832,12 +829,8 @@ export default function HomeDashboard({
         </section>
 
         {learnStats && (
-          <section className="glass-card animate-rise-in mt-5 overflow-hidden">
-            <SectionHeader
-              icon={GraduationCap}
-              title="Learning"
-              iconClassName="bg-accent-light text-accent"
-            >
+          <section className="glass-card mt-5 overflow-hidden">
+            <SectionHeader icon={GraduationCap} title="Learning">
               <button
                 type="button"
                 onClick={onOpenLearn}
@@ -850,14 +843,14 @@ export default function HomeDashboard({
 
             <div className="grid gap-4 px-5 pb-5 md:grid-cols-[1fr_1fr_auto] md:items-center">
               <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-sunken)] px-2.5 py-2">
+                <div className="rounded-md border border-border bg-surface-sunken px-2.5 py-2">
                   <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-muted">Level</p>
                   <p className="mt-0.5 text-lg font-semibold tabular-nums text-foreground">
                     {learnStats.level}
                   </p>
                   <p className="text-[10px] tabular-nums text-muted">{learnStats.xp.toLocaleString()} XP</p>
                 </div>
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-sunken)] px-2.5 py-2">
+                <div className="rounded-md border border-border bg-surface-sunken px-2.5 py-2">
                   <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-muted">Streak</p>
                   <p className="mt-0.5 flex items-center gap-1 text-lg font-semibold tabular-nums text-foreground">
                     <Flame size={14} className="text-warning" />
@@ -865,7 +858,7 @@ export default function HomeDashboard({
                   </p>
                   <p className="text-[10px] text-muted">day{learnStats.streak === 1 ? '' : 's'}</p>
                 </div>
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-sunken)] px-2.5 py-2">
+                <div className="rounded-md border border-border bg-surface-sunken px-2.5 py-2">
                   <p className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-[0.06em] text-muted">
                     <Target size={10} />
                     Today
@@ -877,7 +870,7 @@ export default function HomeDashboard({
                   <ProgressBar
                     value={learnDailyPercent}
                     className="mt-1 h-1"
-                    barClassName={learnStats.dailyGoalMet ? 'bg-success' : 'bg-gradient-to-r from-accent to-success'}
+                    barClassName={learnStats.dailyGoalMet ? 'bg-success' : 'bg-accent'}
                   />
                 </div>
               </div>
@@ -887,9 +880,9 @@ export default function HomeDashboard({
                   <button
                     type="button"
                     onClick={() => onOpenLearnDeck(continueLearnDeck.id)}
-                    className="glass-row flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left"
+                    className="glass-row flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent-light text-accent">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-light text-accent">
                       <BookOpen size={14} />
                     </span>
                     <span className="min-w-0 flex-1">
@@ -909,9 +902,9 @@ export default function HomeDashboard({
                   <button
                     type="button"
                     onClick={onOpenLearn}
-                    className="glass-row flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left"
+                    className="glass-row flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent-light text-accent">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-light text-accent">
                       <Plus size={14} />
                     </span>
                     <span className="min-w-0 flex-1">
@@ -942,11 +935,7 @@ export default function HomeDashboard({
         <div className="mt-5 grid gap-5 lg:grid-cols-12">
           <div className="min-w-0 space-y-5 lg:col-span-7">
             <section className="glass-card overflow-hidden">
-              <SectionHeader
-                icon={Clock3}
-                title="Continue where you left off"
-                iconClassName="bg-accent-light text-accent"
-              >
+              <SectionHeader icon={Clock3} title="Continue where you left off">
                 {continueNote && (
                   <span className="text-[11px] text-muted">
                     {continueOpenedAt
@@ -964,7 +953,7 @@ export default function HomeDashboard({
                       const Icon = NOTE_TYPE_ICON_MAP[presentation.iconKey]
                       return (
                         <span
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md"
                           style={{
                             backgroundColor: typeTint(presentation),
                             color: typeInk(presentation),
@@ -975,7 +964,7 @@ export default function HomeDashboard({
                       )
                     })()}
                     <div className="min-w-0 flex-1">
-                      <h3 className="truncate font-display text-lg font-semibold leading-tight tracking-[-0.01em] text-foreground">
+                      <h3 className="truncate text-lg font-semibold leading-tight tracking-[-0.01em] text-foreground">
                         {continueNote.title || 'Untitled'}
                       </h3>
                       <p className="mt-0.5 truncate text-xs text-muted">
@@ -992,7 +981,7 @@ export default function HomeDashboard({
                   </p>
 
                   <div className="mt-4 flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-hover px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.06em] text-muted">
+                    <span className="inline-flex items-center gap-1.5 rounded-sm bg-surface-hover px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.06em] text-muted">
                       {getNoteTypePresentation(continueNote.note_type).label}
                     </span>
                     <Button
@@ -1020,8 +1009,8 @@ export default function HomeDashboard({
                 </div>
               ) : (
                 <div className="flex flex-col items-center px-6 pb-9 text-center">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-light text-accent">
-                    <Sparkles size={22} />
+                  <span className="flex h-11 w-11 items-center justify-center rounded-md border border-border text-muted">
+                    <FileText size={20} aria-hidden />
                   </span>
                   <h3 className="mt-3 text-base font-semibold text-foreground">
                     Your workspace is ready
@@ -1047,9 +1036,7 @@ export default function HomeDashboard({
             <section className="min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-surface-hover text-muted">
-                    <FileText size={14} />
-                  </span>
+                  <FileText size={15} className="shrink-0 text-muted" aria-hidden />
                   <h2 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
                     Recent notes
                   </h2>
@@ -1065,7 +1052,7 @@ export default function HomeDashboard({
               </div>
 
               {recentSource.length > 0 && (
-                <div className="segmented mt-3 w-full overflow-x-auto scrollbar-hide">
+                <div className="segmented mt-3 flex w-full flex-wrap">
                   <button
                     type="button"
                     onClick={() => setTypeFilter('all')}
@@ -1102,8 +1089,8 @@ export default function HomeDashboard({
                 <RecentSkeleton />
               ) : visibleRecentNotes.length === 0 ? (
                 <div className="glass-card mt-4 px-6 py-9 text-center">
-                  <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-hover text-muted">
-                    <FileText size={19} />
+                  <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-md border border-border text-muted">
+                    <FileText size={19} aria-hidden />
                   </span>
                   <p className="mt-3 text-sm font-semibold text-foreground">
                     {recentSource.length === 0 ? 'No other recent notes' : 'No notes of this type'}
@@ -1143,7 +1130,7 @@ export default function HomeDashboard({
                               >
                                 <div className="flex w-full items-start gap-2.5">
                                   <span
-                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md"
                                     style={{
                                       backgroundColor: typeTint(presentation),
                                       color: typeInk(presentation),
@@ -1190,13 +1177,9 @@ export default function HomeDashboard({
 
           <div className="min-w-0 space-y-5 lg:col-span-5">
             <section className="glass-card overflow-hidden">
-              <SectionHeader
-                icon={CalendarDays}
-                title="Today"
-                iconClassName="bg-warning-light text-warning"
-              >
+              <SectionHeader icon={CalendarDays} title="Today">
                 <div className="flex items-center gap-1.5">
-                  <span className="rounded-full bg-surface-hover px-2 py-0.5 text-[10px] font-medium text-muted">
+                  <span className="rounded-sm bg-surface-hover px-2 py-0.5 text-[10px] font-medium text-muted">
                     {dueTodayCount > 0 ? `${dueTodayCount} due` : 'Nothing due'}
                   </span>
                   <button
@@ -1226,7 +1209,7 @@ export default function HomeDashboard({
                       <button
                         type="button"
                         onClick={onOpenTasks}
-                        className="focus-ring mb-3 flex w-full items-center gap-2 rounded-xl border border-warning bg-warning-light px-3 py-2 text-left text-[11px] font-medium text-warning transition-opacity hover:opacity-80"
+                        className="focus-ring mb-3 flex w-full items-center gap-2 rounded-md border border-warning bg-warning-light px-3 py-2 text-left text-[11px] font-medium text-warning transition-opacity hover:opacity-80"
                       >
                         <AlertTriangle size={12} className="shrink-0" />
                         Some agenda data couldn&apos;t be loaded. Open Tasks to retry.
@@ -1314,7 +1297,7 @@ export default function HomeDashboard({
                     )}
 
                     {!hasAgendaItems && !agendaUnavailable && (
-                      <div className="mt-2 rounded-2xl border border-dashed border-border px-4 py-6 text-center">
+                      <div className="mt-2 rounded-lg border border-dashed border-border px-4 py-6 text-center">
                         <p className="text-sm font-medium text-foreground">A clear day.</p>
                         <p className="mt-0.5 text-xs text-muted">
                           Plan it in a journal or keep capturing ideas above.
@@ -1334,17 +1317,13 @@ export default function HomeDashboard({
             </section>
 
             <section className="glass-card overflow-hidden">
-              <SectionHeader
-                icon={Layers}
-                title="Projects"
-                iconClassName="bg-accent-light text-accent"
-              >
+              <SectionHeader icon={Layers} title="Projects">
                 <span className="text-[11px] tabular-nums text-muted">{projectStats.length}</span>
               </SectionHeader>
 
               <div className="px-4 pb-4">
                 {projectStats.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center">
+                  <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
                     <p className="text-sm font-medium text-foreground">Big efforts deserve a home.</p>
                     <p className="mt-0.5 text-xs text-muted">
                       Group notes, folders, and tasks into a project.
@@ -1373,13 +1352,13 @@ export default function HomeDashboard({
                           className="glass-btn h-9 max-w-full gap-2 px-3"
                         >
                           <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            className="h-2.5 w-2.5 shrink-0 rounded-sm"
                             style={{ backgroundColor: project.color }}
                           />
                           <span className="min-w-0 truncate text-xs font-medium text-foreground">
                             {project.name}
                           </span>
-                          <span className="shrink-0 rounded-full bg-surface-hover px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
+                          <span className="shrink-0 rounded-sm bg-surface-hover px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
                             {noteCount}
                           </span>
                         </button>
@@ -1388,7 +1367,7 @@ export default function HomeDashboard({
                     <button
                       type="button"
                       onClick={onCreateProject}
-                      className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-border px-3 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-accent"
+                      className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-md border border-dashed border-border px-3 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-accent"
                     >
                       <Plus size={12} />
                       New
@@ -1401,9 +1380,7 @@ export default function HomeDashboard({
             <section className="glass-card p-4 sm:p-5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-light text-accent">
-                    <TrendingUp size={14} />
-                  </span>
+                  <TrendingUp size={15} className="text-muted" aria-hidden />
                   <h2 className="text-sm font-semibold tracking-[-0.01em] text-foreground">
                     Last 7 days
                   </h2>
@@ -1418,14 +1395,14 @@ export default function HomeDashboard({
                     className="flex flex-1 flex-col items-center gap-1.5"
                     title={`${day.fullLabel}: ${day.count} ${day.count === 1 ? 'note' : 'notes'}`}
                   >
-                    <div className="flex h-14 w-full items-end overflow-hidden rounded-lg bg-surface-hover">
+                    <div className="flex h-14 w-full items-end overflow-hidden rounded-md bg-surface-hover">
                       <div
-                        className={`w-full rounded-lg transition-[height] duration-300 ${
+                        className={`w-full rounded-md transition-[height] duration-300 ${
                           day.isToday ? '' : 'opacity-40'
                         }`}
                         style={{
                           height: `${day.count === 0 ? 4 : Math.max(14, (day.count / weekMax) * 100)}%`,
-                          background: day.isToday ? 'var(--accent-gradient)' : 'var(--accent)',
+                          background: 'var(--accent)',
                         }}
                       />
                     </div>
@@ -1449,11 +1426,7 @@ export default function HomeDashboard({
 
             {staleNotes.length > 0 && (
               <section className="glass-card overflow-hidden">
-                <SectionHeader
-                  icon={RotateCcw}
-                  title="Worth another look"
-                  iconClassName="bg-surface-hover text-muted"
-                />
+                <SectionHeader icon={RotateCcw} title="Worth another look" />
 
                 <ul className="px-2 pb-2">
                   {staleNotes.map((note) => {

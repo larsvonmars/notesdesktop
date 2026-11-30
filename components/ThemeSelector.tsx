@@ -34,7 +34,7 @@ export default function ThemeSelector({ compact = false, onSelect }: ThemeSelect
                 onSelect?.()
               }}
               className={[
-                'segmented-item flex-1 justify-center rounded-full',
+                'segmented-item flex-1 justify-center',
                 'transition-colors duration-150 ease-out',
                 compact ? 'h-8 px-2.5 text-xs' : 'h-9 px-3 text-[13px]',
               ].join(' ')}

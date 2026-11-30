@@ -217,6 +217,72 @@ Choose one of the following:
 
 Important: do not bind this Worker to `/*` on your main app domain. If you do, browser `GET /` requests will hit the AI worker instead of your Pages frontend.
 
+## Discord Reminders (Cloudflare Cron Worker)
+
+Users can save a per-user Discord incoming-webhook URL in **Tasks → Settings → Reminders → Discord reminders**. A separate, cron-only Worker (`cloudflare/reminders-worker/`) checks due tasks every minute and posts one batched message per user. It is independent of the AI Worker.
+
+### 1) Apply the database schema
+
+Run `supabase/schemas/DISCORD_REMINDERS_SCHEMA.sql` in the Supabase SQL editor after `supabase/schemas/TASK_CALENDAR_SCHEMA.sql`. It adds the Discord fields to `notification_preferences`, creates the `discord_delivery_log` idempotency ledger, and defines the RPCs used by the Worker. The file is idempotent and can be re-run.
+
+The webhook URL is stored in plain text in the user's own `notification_preferences` row, behind the existing owner-only RLS policies; the UI masks it after saving. Treat it as a secret: anyone with the URL can post to that channel. The Worker only calls the `SECURITY DEFINER` RPCs and never reads the table directly.
+
+### 2) Configure Worker secrets
+
+Worker source and config are in `cloudflare/reminders-worker/`.
+
+The Worker also has a `cloudflare.config.ts` and a local `package.json` for the Cloudflare CLI (`cf`). From `cloudflare/reminders-worker/`:
+
+```bash
+npm install
+npx cf deploy --secrets-file /path/to/reminders-secrets.env
+```
+
+`--secrets-file` accepts a `.env` or JSON file and must contain `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; keep that file outside the repository. The deploy uploads the Worker, binds both secrets, and applies the `* * * * *` cron trigger. Use `npx cf` so the pinned local CLI is used, and pass `--secrets-file` on redeploys as well. `npx cf workers secrets list` verifies the bindings, and `npx cf workers get notesdesktop-reminders` shows the Worker.
+
+The Wrangler commands below are the alternative path. If you deploy with `cf`, provide the secrets through `--secrets-file`, not the `wrangler secret put` commands.
+
+```bash
+npx wrangler secret put SUPABASE_URL --config cloudflare/reminders-worker/wrangler.toml
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config cloudflare/reminders-worker/wrangler.toml
+```
+
+The service role key is required because a cron invocation has no user JWT.
+
+Optional vars in `cloudflare/reminders-worker/wrangler.toml`:
+
+- `REMINDER_BATCH_SIZE` — due deliveries claimed per tick (default `30`, max `40`)
+- `DISCORD_TEST_BATCH_SIZE` — queued test messages per tick (default `3`, max `5`)
+- `DISCORD_TIMEOUT_MS` — Discord request timeout (default `8000`)
+
+With `cf`, the Worker uses the code defaults for these three values; the `wrangler.toml` vars apply to the Wrangler path.
+
+### 3) Run and deploy
+
+```bash
+npm run cf:reminders:dev
+npm run cf:reminders:deploy
+npm run cf:reminders:tail
+```
+
+The cron trigger is `* * * * *` (UTC, one-minute granularity). On the Workers Free plan each invocation has a 50-subrequest budget; the default batch of 30 plus test messages stays below it. Workers Paid raises the subrequest limit if you need a larger batch.
+
+### 4) Verify
+
+- Open **Tasks → Settings → Reminders → Discord reminders**, paste a webhook URL, save it, and press **Send test**. The Worker picks the request up within a minute.
+- Set a task due a few minutes from now with a short lead time; the reminder should arrive within one Worker tick.
+- Delete the webhook in Discord. The next delivery marks it dead, pauses Discord reminders, and surfaces the error in the settings card.
+- Tasks created without a due time are all-day: they are stored at 00:00 local and Discord reminders are sent at 22:00 the day before (a 120-minute all-day lead).
+
+To test the scheduled handler locally:
+
+```bash
+npm run cf:reminders:dev -- --test-scheduled
+curl "http://localhost:8787/__scheduled?cron=*+*+*+*+*"
+```
+
+The Worker also exposes `GET /health` for a deploy check; it has no other public API.
+
 ## Features
 
 - ✅ **DeepSeek Vision** - image understanding plus OCR for scanned pages in PDF annotation notes

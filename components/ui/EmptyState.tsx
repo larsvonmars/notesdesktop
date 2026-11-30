@@ -19,22 +19,12 @@ function EmptyState({
   className = '',
 }: EmptyStateProps) {
   return (
-    <div className={['flex flex-col items-center justify-center px-6 py-16 text-center', className].join(' ')}>
-      <div className="relative mb-5">
-        <div
-          className="absolute inset-0 rounded-2xl bg-[var(--accent-light)] blur-xl"
-          aria-hidden
-        />
-        <div className="glass relative flex h-14 w-14 items-center justify-center rounded-2xl text-accent">
-          <Icon className="h-6 w-6" strokeWidth={1.7} />
-        </div>
-      </div>
-      <h3 className="font-display text-base font-semibold tracking-[-0.01em] text-foreground">
-        {title}
-      </h3>
-      {description && (
-        <p className="mt-1.5 max-w-sm text-sm leading-6 text-muted">{description}</p>
-      )}
+    <div className={['flex flex-col items-center justify-center px-6 py-14 text-center', className].join(' ')}>
+      <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-md bg-surface-sunken text-muted">
+        <Icon className="h-5 w-5" strokeWidth={1.7} aria-hidden />
+      </span>
+      <h3 className="text-base font-semibold text-foreground">{title}</h3>
+      {description && <p className="mt-1.5 max-w-sm text-sm leading-6 text-muted">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>
   )

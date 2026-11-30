@@ -318,7 +318,7 @@ export function LearnSidebar({
               barClassName={
                 stats.dailyGoalMet
                   ? 'bg-success'
-                  : 'bg-gradient-to-r from-accent to-success'
+                  : 'bg-accent'
               }
             />
             <div className="flex items-center justify-between text-[10px] text-muted">

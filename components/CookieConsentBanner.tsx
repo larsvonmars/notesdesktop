@@ -15,29 +15,30 @@ export default function CookieConsentBanner() {
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 sm:px-4"
+      className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-surface-solid px-4 py-3 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[21rem] sm:rounded-lg sm:border sm:shadow-md"
       style={{ paddingBottom: 'calc(0.75rem + var(--sab))' }}
       role="region"
-      aria-label="Cookie consent"
+      aria-label="Cookie notice"
     >
-      <div className="glass-strong animate-rise-in flex w-full max-w-3xl flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="flex items-start gap-3">
-          <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)] text-accent"
-            aria-hidden
-          >
-            <Cookie size={16} strokeWidth={1.9} />
-          </span>
-          <p className="text-sm leading-6 text-muted">
-            This app uses cookies to remember your preferences and keep you signed in.
-          </p>
-        </div>
+      <div className="flex items-center gap-3">
+        <span
+          className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-surface-sunken text-muted sm:flex"
+          aria-hidden
+        >
+          <Cookie size={14} strokeWidth={1.8} />
+        </span>
+        <p className="min-w-0 flex-1 text-xs leading-5 text-muted">
+          One essential cookie keeps you signed in. No tracking.
+        </p>
         <button
-          onClick={() => { localStorage.setItem('cookie-consent', 'true'); setAccepted(true) }}
-          className="glass-btn-primary h-9 shrink-0 self-end rounded-full px-5 text-[13px] font-medium text-accent-foreground transition-[filter,transform] duration-200 hover:brightness-105 active:scale-[0.985] sm:self-auto"
+          onClick={() => {
+            localStorage.setItem('cookie-consent', 'true')
+            setAccepted(true)
+          }}
+          className="h-11 shrink-0 rounded-md bg-accent px-4 text-[13px] font-medium text-accent-foreground transition-colors duration-150 hover:bg-accent-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:h-8 sm:px-3 sm:text-xs"
           type="button"
         >
-          Accept
+          Got it
         </button>
       </div>
     </div>

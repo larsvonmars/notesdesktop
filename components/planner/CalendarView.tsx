@@ -2174,13 +2174,9 @@ function EventDetailPanel({
         aria-modal="true"
         aria-label={event.title}
         tabIndex={-1}
-        className="glass-strong animate-rise-in relative z-10 m-3 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-3xl shadow-glass-lg outline-none sm:m-4"
+        className="glass-strong animate-rise-in relative z-10 m-3 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-xl border border-border shadow-lg outline-none sm:m-4"
       >
         <div className="relative px-5 pb-4 pt-5" style={{ backgroundColor: `${color}14` }}>
-          <div
-            className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full opacity-50 blur-[46px]"
-            style={{ backgroundColor: color }}
-          />
           <div className="relative flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-2">

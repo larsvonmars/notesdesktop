@@ -640,7 +640,7 @@ export default function ChatPanel({
                 <button
                   type="button"
                   onClick={() => onResolveToolConfirmation?.(true)}
-                  className="focus-ring inline-flex h-8 items-center rounded-full bg-danger px-3 text-[12px] font-semibold text-white transition-[filter] hover:brightness-105"
+                  className="focus-ring inline-flex h-8 items-center rounded-full bg-danger-solid px-3 text-[12px] font-semibold text-danger-solid-foreground transition-colors hover:brightness-95"
                 >
                   Delete
                 </button>

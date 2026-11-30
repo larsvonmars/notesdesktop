@@ -15,38 +15,34 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 /**
- * Glass design-system buttons.
+ * Shared buttons.
  *
- * - `primary` / `glassPrimary` — accent gradient CTA (.glass-btn-primary)
- * - `secondary` / `glass`      — neutral frosted button (.glass-btn)
- * - `ghost`                    — borderless icon action (.glass-btn-ghost)
- * - `danger`                   — destructive, solid token colour
+ * - `primary` / `glassPrimary` — solid accent, the one main action
+ * - `secondary` / `glass`      — outlined neutral action
+ * - `ghost`                    — quiet icon or inline action
+ * - `danger`                   — destructive, solid danger colour
+ *
+ * Every variant shares the same radius, focus ring and disabled treatment.
  */
 const variantClasses: Record<ButtonVariant, string> = {
-  primary:
-    'glass-btn-primary font-semibold text-accent-foreground',
-  glassPrimary:
-    'glass-btn-primary font-semibold text-accent-foreground',
-  secondary:
-    'glass-btn text-foreground',
-  glass:
-    'glass-btn text-foreground',
-  ghost:
-    'glass-btn-ghost text-foreground',
-  danger:
-    'bg-danger font-semibold text-accent-foreground shadow-sm hover:brightness-105 active:brightness-95',
+  primary: 'bg-accent text-accent-foreground hover:bg-accent-strong',
+  glassPrimary: 'bg-accent text-accent-foreground hover:bg-accent-strong',
+  secondary: 'border border-border-strong bg-surface-solid text-foreground hover:bg-surface-hover',
+  glass: 'border border-border-strong bg-surface-solid text-foreground hover:bg-surface-hover',
+  ghost: 'bg-transparent text-muted hover:bg-surface-hover hover:text-foreground',
+  danger: 'bg-danger-solid text-danger-solid-foreground hover:brightness-95',
 }
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: 'h-8 gap-1.5 rounded-full px-3 text-xs',
-  md: 'h-9 gap-2 rounded-full px-3.5 text-[13px]',
-  lg: 'h-11 gap-2 rounded-full px-5 text-sm',
+  sm: 'h-8 gap-1.5 rounded-md px-2.5 text-[13px]',
+  md: 'h-9 gap-2 rounded-md px-3.5 text-[13px]',
+  lg: 'h-11 gap-2 rounded-md px-5 text-sm',
 }
 
 const iconOnlySizeClasses: Record<ButtonSize, string> = {
-  sm: 'h-8 w-8 rounded-full',
-  md: 'h-9 w-9 rounded-full',
-  lg: 'h-11 w-11 rounded-full',
+  sm: 'h-8 w-8 rounded-md',
+  md: 'h-9 w-9 rounded-md',
+  lg: 'h-11 w-11 rounded-md',
 }
 
 const iconSizeClasses: Record<ButtonSize, string> = {
@@ -79,9 +75,9 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         aria-busy={loading || undefined}
         className={[
           'inline-flex select-none items-center justify-center whitespace-nowrap font-medium',
-          'transition-[background-color,box-shadow,transform,color,opacity] duration-200 ease-out',
-          'active:scale-[0.985]',
-          'disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100',
+          'transition-colors duration-150 ease-out',
+          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+          'disabled:cursor-not-allowed disabled:opacity-50',
           'max-sm:min-h-[44px] max-sm:min-w-[44px]',
           variantClasses[variant],
           isIconOnly ? iconOnlySizeClasses[size] : sizeClasses[size],

@@ -40,18 +40,18 @@ export default function ThemeToggle() {
     <div ref={menuRef} className="fixed right-4 top-4 z-50">
       <button
         onClick={() => setIsOpen((previous) => !previous)}
-        className="glass glass-round focus-ring flex h-10 w-10 items-center justify-center text-muted transition-colors duration-150 hover:bg-[var(--surface-hover)] hover:text-foreground"
+        className="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-surface-solid text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:h-9 sm:w-9"
         title="Theme settings"
         aria-label={`Theme settings (${resolvedTheme})`}
         aria-expanded={isOpen}
         type="button"
       >
-        <Sun size={17} strokeWidth={1.9} className="dark:hidden" />
-        <Moon size={17} strokeWidth={1.9} className="hidden dark:block" />
+        <Sun size={16} strokeWidth={1.9} className="dark:hidden" />
+        <Moon size={16} strokeWidth={1.9} className="hidden dark:block" />
       </button>
 
       {isOpen && (
-        <div className="glass-popover absolute right-0 top-12 w-[19rem] animate-rise-in overflow-hidden rounded-2xl p-3">
+        <div className="absolute right-0 top-11 w-[19rem] animate-rise-in rounded-lg border border-border bg-surface-solid p-3 shadow-lg">
           <div className="mb-2.5 flex items-center justify-between px-1">
             <h3 className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted">
               Appearance

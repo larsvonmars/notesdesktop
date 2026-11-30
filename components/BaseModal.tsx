@@ -21,7 +21,7 @@ interface BaseModalProps {
   maxHeight?: string
   /** z-index layer. Default: 50 */
   zIndex?: number
-  /** Use blur on backdrop. Default: true (modern default) */
+  /** Use a blurred backdrop. Default: false (a flat scrim is calmer and cheaper). */
   backdropBlur?: boolean
   /** Close when clicking outside the modal. Default: true */
   closeOnBackdropClick?: boolean
@@ -58,7 +58,7 @@ export default function BaseModal({
   size = 'lg',
   maxHeight = '82vh',
   zIndex = 50,
-  backdropBlur = true,
+  backdropBlur = false,
   closeOnBackdropClick = true,
   closeOnEscape = true,
   asView = false,
@@ -165,7 +165,7 @@ export default function BaseModal({
     )
   }
 
-  // Entrance choreography comes from the glass stylesheet: .animate-fade-in
+  // Entrance choreography comes from the shared stylesheet: .animate-fade-in
   // for the scrim and .animate-rise-in for the zoom variant.
   const backdropEnter = animation === 'none' ? '' : 'animate-fade-in'
   const cardEnter =
@@ -175,8 +175,8 @@ export default function BaseModal({
     <div
       className={[
         'fixed inset-0 flex items-center justify-center p-3 sm:p-6',
-        'bg-black/30 dark:bg-black/60',
-        backdropBlur ? 'backdrop-blur-md' : '',
+        'bg-[rgb(18_20_16_/0.45)] dark:bg-[rgb(0_0_0_/0.6)]',
+        backdropBlur ? 'backdrop-blur-sm' : '',
         backdropEnter,
         backdropClassName,
       ].join(' ')}
@@ -189,7 +189,7 @@ export default function BaseModal({
         aria-modal="true"
         tabIndex={-1}
         className={[
-          'glass-strong flex w-full flex-col overflow-hidden rounded-3xl',
+          'flex w-full flex-col overflow-hidden rounded-xl border border-border bg-surface-solid shadow-lg',
           'focus:outline-none',
           SIZE_MAP[size],
           cardEnter,
@@ -212,7 +212,7 @@ interface ModalHeaderProps {
   closeAriaLabel?: string
   /** Extra classes on the header bar */
   className?: string
-  /** Show a subtle gradient sheen. Default: true */
+  /** Show a subtle tint behind the header. Default: false */
   gradient?: boolean
 }
 
@@ -221,17 +221,15 @@ export function ModalHeader({
   onClose,
   closeAriaLabel = 'Close modal',
   className = '',
-  gradient = true,
+  gradient = false,
 }: ModalHeaderProps) {
-  const gradientCls = gradient
-    ? 'bg-gradient-to-b from-[var(--surface-hover)] to-transparent'
-    : ''
+  const gradientCls = gradient ? 'bg-surface-sunken' : ''
 
   return (
     <div
       className={[
         'flex shrink-0 items-center justify-between gap-3 px-5 py-4 sm:px-6',
-        'border-b border-[var(--border)]',
+        'border-b border-border',
         gradientCls,
         className,
       ].join(' ')}
@@ -274,8 +272,8 @@ export function ModalFooter({ children, className = '' }: ModalFooterProps) {
   return (
     <div
       className={[
-        'shrink-0 border-t border-[var(--border)]',
-        'bg-[var(--surface-sunken)] px-5 py-4 sm:px-6',
+        'shrink-0 border-t border-border',
+        'bg-surface-sunken px-5 py-4 sm:px-6',
         className,
       ].join(' ')}
     >
@@ -292,7 +290,7 @@ interface ModalTitleProps {
 
 export function ModalTitle({ children, className = '' }: ModalTitleProps) {
   return (
-    <h2 className={`font-display text-base font-semibold leading-tight tracking-[-0.01em] text-foreground ${className}`}>
+    <h2 className={`text-base font-semibold leading-tight tracking-[-0.01em] text-foreground ${className}`}>
       {children}
     </h2>
   )

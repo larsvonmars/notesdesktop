@@ -112,13 +112,13 @@ export default function ArchivedProjectsModal({
                       <button
                         onClick={() => runAction(project.id, () => onDelete(project.id))}
                         disabled={busy}
-                        className="inline-flex h-8 items-center justify-center rounded-full bg-danger px-3 text-xs font-semibold text-accent-foreground transition-[filter] duration-150 hover:brightness-105 disabled:opacity-50"
+                        className="inline-flex h-8 items-center justify-center rounded-md bg-danger-solid px-3 text-xs font-semibold text-danger-solid-foreground transition-colors duration-150 hover:brightness-95 disabled:opacity-50"
                       >
                         Delete
                       </button>
                       <button
                         onClick={() => setConfirmDeleteId(null)}
-                        className="glass-btn inline-flex h-8 items-center justify-center rounded-full px-3 text-xs font-medium text-foreground"
+                        className="glass-btn inline-flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium text-foreground"
                       >
                         Cancel
                       </button>
@@ -128,14 +128,14 @@ export default function ArchivedProjectsModal({
                       <button
                         onClick={() => runAction(project.id, () => onRestore(project.id))}
                         disabled={busy}
-                        className="glass-btn-primary inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-xs text-accent-foreground transition-[filter] duration-150 hover:brightness-105 disabled:opacity-50"
+                        className="glass-btn-primary inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs text-accent-foreground transition-colors duration-150 disabled:opacity-50"
                       >
                         <ArchiveRestore size={13} strokeWidth={1.9} />
                         Restore
                       </button>
                       <button
                         onClick={() => setConfirmDeleteId(project.id)}
-                        className="focus-ring inline-flex h-8 items-center justify-center gap-1.5 rounded-full border border-[var(--border)] px-3 text-xs font-medium text-danger transition-colors duration-150 hover:bg-[var(--danger-light)]"
+                        className="focus-ring inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-light"
                       >
                         <Trash2 size={13} strokeWidth={1.9} />
                         Delete

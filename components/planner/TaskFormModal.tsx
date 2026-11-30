@@ -111,7 +111,7 @@ function stateFromTask(task: Task, pattern: RecurrencePattern | null): FormState
     priority: task.priority,
     status: task.status,
     dueDate: toDateInputValue(task.due_date),
-    dueTime: task.due_date ? toTimeInputValue(task.due_date) : '',
+    dueTime: task.due_date && !task.due_all_day ? toTimeInputValue(task.due_date) : '',
     startDate: toDateInputValue(task.start_date),
     estimatedMinutes: task.estimated_minutes?.toString() ?? '',
     actualMinutes: task.actual_minutes?.toString() ?? '',
@@ -265,10 +265,11 @@ export default function TaskFormModal({
     setSaving(true)
     setError(null)
 
+    const dueAllDay = Boolean(form.dueDate && !form.dueTime)
     const dueDate = form.dueDate
       ? form.dueTime
         ? dateAndTimeToLocalDate(form.dueDate, form.dueTime)
-        : dateInputToLocalDate(form.dueDate)
+        : dateInputToLocalDate(form.dueDate, 0)
       : null
     const startDate = form.startDate ? dateInputToLocalDate(form.startDate, 9) : null
     const labels = form.labels
@@ -294,6 +295,7 @@ export default function TaskFormModal({
           priority: form.priority,
           status: form.status,
           due_date: dueDate?.toISOString() ?? null,
+          due_all_day: dueAllDay,
           start_date: startDate?.toISOString() ?? null,
           estimated_minutes: estimatedMinutes,
           actual_minutes: actualMinutes,
@@ -331,6 +333,7 @@ export default function TaskFormModal({
           priority: form.priority,
           status: form.status,
           dueDate: dueDate ?? undefined,
+          dueAllDay,
           startDate: startDate ?? undefined,
           estimatedMinutes: estimatedMinutes ?? undefined,
           progress,
@@ -479,7 +482,7 @@ export default function TaskFormModal({
               </div>
               <div>
                 <label className={LABEL_CLASS} htmlFor="task-due-time">
-                  Due time
+                  Due time (optional)
                 </label>
                 <input
                   id="task-due-time"
@@ -501,6 +504,10 @@ export default function TaskFormModal({
                   className={FIELD_CLASS}
                 />
               </div>
+              <p className="text-[10px] leading-4 text-muted sm:col-span-3">
+                Leave the time blank for an all-day task. All-day reminders are sent at
+                22:00 the day before.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
