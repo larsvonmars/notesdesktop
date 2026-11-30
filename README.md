@@ -103,6 +103,9 @@ single assistant in the app and a full-page workspace copilot: conversation
 history backed by the shared `chat_conversations` / `chat_messages` tables,
 streamed answers with collapsible reasoning, markdown, image and PDF/DOCX
 attachments, a tool menu, and an agent mode that delegates to scoped sub-agents.
+When a request is ambiguous or a wrong guess would change data, the assistant can
+pause and ask an inline questionnaire (`ask_user`) — single-choice, multi-choice
+or free-text questions — and waits for the answers before it continues.
 Tools call the app's own data layer (`lib/chat/tools.ts`), so every request runs
 with the signed-in user's Supabase session. It can read, search, create, update
 and delete notes; build mindmap notes; create folders and projects; manage tasks;
@@ -287,6 +290,7 @@ The Worker also exposes `GET /health` for a deploy check; it has no other public
 
 - ✅ **DeepSeek Vision** - image understanding plus OCR for scanned pages in PDF annotation notes
 - ✅ **DeepSeek Search & Fetch** - authenticated web research using DeepSeek's official Search and Fetch APIs
+- ✅ **AI questionnaire check-ins** - the assistant asks structured single/multi-choice or free-text questions inline before acting
 - ✅ **AI mindmap editing** - read mindmap structure and update nodes or add branches without losing graph metadata
 - ✅ Desktop application with Tauri
 - ✅ Next.js frontend with TypeScript

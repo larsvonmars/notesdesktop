@@ -121,6 +121,55 @@ export interface ChatFocusContext {
   noteType?: string | null
 }
 
+export type ChatQuestionnaireQuestionType = 'single' | 'multi' | 'text'
+
+/** One pickable answer in a questionnaire question. */
+export interface ChatQuestionnaireOption {
+  label: string
+  description?: string
+}
+
+/** One question the assistant asks before acting. */
+export interface ChatQuestionnaireQuestion {
+  /** Stable id used to map the answer back to the question. */
+  id: string
+  prompt: string
+  /** Optional short label shown above the prompt. */
+  header?: string
+  type: ChatQuestionnaireQuestionType
+  /** Empty for `text` questions. */
+  options: ChatQuestionnaireOption[]
+  /** Offer a free-text "Other" answer next to the options. */
+  allowOther: boolean
+  required: boolean
+}
+
+/** A questionnaire request bound to the tool call that produced it. */
+export interface ChatQuestionnaireRequest {
+  /** Id of the `ask_user` tool call, so the UI can render it inline. */
+  id: string
+  title?: string
+  description?: string
+  questions: ChatQuestionnaireQuestion[]
+}
+
+/** The request shape produced by the model before the tool call id is attached. */
+export type ChatQuestionnaireDraft = Omit<ChatQuestionnaireRequest, 'id'>
+
+/** One resolved questionnaire answer. */
+export interface ChatQuestionnaireAnswer {
+  id: string
+  prompt: string
+  /** Picked option labels (empty for text answers). */
+  selected: string[]
+  /** Free-text answer, either the "Other" value or a `text` question. */
+  text?: string
+}
+
+export type ChatQuestionnaireResult =
+  | { status: 'answered'; answers: ChatQuestionnaireAnswer[] }
+  | { status: 'cancelled' }
+
 export interface ChatConversationSummary {
   id: string
   title: string
@@ -148,6 +197,13 @@ export interface ChatTurnCallbacks {
    * explicitly approved the action; without a handler the tool is denied.
    */
   requestToolConfirmation?: (request: ToolConfirmationRequest) => Promise<boolean>
+  /**
+   * Present a questionnaire and wait for the user's answers. Resolving with
+   * `cancelled` tells the model not to act on unanswered questions.
+   */
+  requestQuestionnaire?: (
+    request: ChatQuestionnaireRequest,
+  ) => Promise<ChatQuestionnaireResult>
 }
 
 export interface ChatTurnResult {

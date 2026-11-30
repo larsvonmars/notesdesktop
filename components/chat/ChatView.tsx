@@ -6,6 +6,7 @@ import { AI_MODEL_LABEL } from '@/lib/ai-model'
 import { cn } from '@/components/shell/utils'
 import { runChatTurn } from '@/lib/chat/engine'
 import { validateForcedTool } from '@/lib/chat/tool-menu'
+import { markInterruptedQuestionnaires } from '@/lib/chat/questionnaire'
 import { AGENT_STARTERS, CHAT_STARTERS } from '@/lib/chat/prompts'
 import {
   conversationExists,
@@ -24,6 +25,8 @@ import type {
   ChatConversationSummary,
   ChatFocusContext,
   ChatMessage,
+  ChatQuestionnaireRequest,
+  ChatQuestionnaireResult,
   ChatStatus,
   ToolConfirmationRequest,
 } from '@/lib/chat/types'
@@ -120,6 +123,12 @@ export default function ChatView({
   const [pendingToolConfirmation, setPendingToolConfirmation] =
     useState<ToolConfirmationRequest | null>(null)
   const toolConfirmationResolverRef = useRef<((approved: boolean) => void) | null>(null)
+  /** The assistant's questionnaire is waiting for the user's answers. */
+  const [pendingQuestionnaire, setPendingQuestionnaire] =
+    useState<ChatQuestionnaireRequest | null>(null)
+  const questionnaireResolverRef = useRef<
+    ((result: ChatQuestionnaireResult) => void) | null
+  >(null)
 
   const abortRef = useRef<AbortController | null>(null)
   const storageKey = userId ? `${STORAGE_PREFIX}${userId}` : null
@@ -158,9 +167,13 @@ export default function ChatView({
       // New format keeps the conversation identity with the transcript; legacy
       // caches were a bare message array.
       if (Array.isArray(parsed)) {
-        if (parsed.length > 0) setMessages(parsed as ChatMessage[])
+        if (parsed.length > 0) {
+          setMessages(markInterruptedQuestionnaires(parsed as ChatMessage[]))
+        }
       } else if (parsed && Array.isArray(parsed.messages)) {
-        if (parsed.messages.length > 0) setMessages(parsed.messages as ChatMessage[])
+        if (parsed.messages.length > 0) {
+          setMessages(markInterruptedQuestionnaires(parsed.messages as ChatMessage[]))
+        }
         if (typeof parsed.conversationId === 'string' && parsed.conversationId) {
           setCurrentConversationId(parsed.conversationId)
           setRestoredConversationId(parsed.conversationId)
@@ -249,10 +262,60 @@ export default function ChatView({
     []
   )
 
+  /** Send the answers back to the waiting tool and mark the card as complete. */
+  const resolveQuestionnaire = useCallback(
+    (result: ChatQuestionnaireResult) => {
+      const request = pendingQuestionnaire
+      const resolve = questionnaireResolverRef.current
+      questionnaireResolverRef.current = null
+      setPendingQuestionnaire(null)
+
+      if (request) {
+        setMessages((previous) =>
+          previous.map((message) => {
+            if (!message.toolCalls?.some((call) => call.id === request.id)) return message
+            return {
+              ...message,
+              toolCalls: message.toolCalls.map((call) =>
+                call.id === request.id
+                  ? { ...call, status: 'done' as const, result: JSON.stringify(result) }
+                  : call
+              ),
+            }
+          })
+        )
+      }
+
+      resolve?.(result)
+    },
+    [pendingQuestionnaire]
+  )
+
+  /** Unblock a pending questionnaire without recording an answer. */
+  const cancelPendingQuestionnaire = useCallback(() => {
+    const resolve = questionnaireResolverRef.current
+    questionnaireResolverRef.current = null
+    setPendingQuestionnaire(null)
+    resolve?.({ status: 'cancelled' })
+  }, [])
+
+  const requestQuestionnaire = useCallback(
+    (request: ChatQuestionnaireRequest) =>
+      new Promise<ChatQuestionnaireResult>((resolve) => {
+        // A turn can only wait on one questionnaire at a time.
+        questionnaireResolverRef.current?.({ status: 'cancelled' })
+        questionnaireResolverRef.current = resolve
+        setPendingQuestionnaire(request)
+      }),
+    []
+  )
+
   useEffect(
     () => () => {
       toolConfirmationResolverRef.current?.(false)
       toolConfirmationResolverRef.current = null
+      questionnaireResolverRef.current?.({ status: 'cancelled' })
+      questionnaireResolverRef.current = null
       abortRef.current?.abort()
     },
     []
@@ -269,6 +332,7 @@ export default function ChatView({
 
   const resetConversation = useCallback(() => {
     resolveToolConfirmation(false)
+    cancelPendingQuestionnaire()
     abortRef.current?.abort()
     setMessages([])
     setCurrentConversationId(null)
@@ -279,7 +343,7 @@ export default function ChatView({
     setAttachmentError(null)
     setForcedTool(null)
     clearLocalCache()
-  }, [clearLocalCache, resolveToolConfirmation])
+  }, [cancelPendingQuestionnaire, clearLocalCache, resolveToolConfirmation])
 
   // The shared top bar can ask for a fresh conversation without navigating
   // away from Chat. Ignore the initial mount value.
@@ -308,6 +372,7 @@ export default function ChatView({
         return
       }
       abortRef.current?.abort()
+      cancelPendingQuestionnaire()
       setHistoryOpen(false)
       clearLocalCache()
       setCurrentConversationId(id)
@@ -322,7 +387,7 @@ export default function ChatView({
         setError('This conversation could not be loaded.')
       }
     },
-    [clearLocalCache, currentConversationId]
+    [cancelPendingQuestionnaire, clearLocalCache, currentConversationId]
   )
 
   const handleDeleteConversation = useCallback(
@@ -459,6 +524,7 @@ export default function ChatView({
             }))
           },
           requestToolConfirmation,
+          requestQuestionnaire,
         },
       })
 
@@ -517,10 +583,13 @@ export default function ChatView({
       setStatus('error')
     } finally {
       if (abortRef.current === controller) abortRef.current = null
+      // A finished/aborted turn must never leave a dangling questionnaire open.
+      if (questionnaireResolverRef.current) cancelPendingQuestionnaire()
     }
   }, [
     agentMode,
     attachments,
+    cancelPendingQuestionnaire,
     currentConversation,
     currentConversationId,
     focus,
@@ -528,6 +597,7 @@ export default function ChatView({
     input,
     messages,
     refreshConversations,
+    requestQuestionnaire,
     requestToolConfirmation,
     status,
     userId,
@@ -535,10 +605,11 @@ export default function ChatView({
 
   const handleStop = useCallback(() => {
     resolveToolConfirmation(false)
+    cancelPendingQuestionnaire()
     abortRef.current?.abort()
     abortRef.current = null
     setStatus('ready')
-  }, [resolveToolConfirmation])
+  }, [cancelPendingQuestionnaire, resolveToolConfirmation])
 
   // Handover from the editor: prefill the composer once, then tell the shell.
   const consumedDraftRef = useRef<string | null>(null)
@@ -615,6 +686,8 @@ export default function ChatView({
             onOpenHistory={() => setHistoryOpen(true)}
             pendingToolConfirmation={pendingToolConfirmation}
             onResolveToolConfirmation={resolveToolConfirmation}
+            pendingQuestionnaire={pendingQuestionnaire}
+            onResolveQuestionnaire={resolveQuestionnaire}
             onOpenToolTarget={onOpenToolTarget}
           />
         </div>

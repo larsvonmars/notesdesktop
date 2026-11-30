@@ -20,6 +20,7 @@ import {
   FolderTree,
   GraduationCap,
   LayoutDashboard,
+  ListChecks,
   ListTodo,
   Loader2,
   Plus,
@@ -112,6 +113,7 @@ const CATEGORY_META: Record<ToolCategory, { label: string; className: string }> 
 
 const TOOL_META: Record<string, ToolMeta> = {
   get_current_date: { label: 'Get current date', category: 'system', icon: Clock },
+  ask_user: { label: 'Ask you a questionnaire', category: 'agents', icon: ListChecks },
   list_notes: { label: 'List notes', category: 'notes', icon: StickyNote },
   search_notes: { label: 'Search notes', category: 'notes', icon: Search },
   read_note: { label: 'Read note', category: 'notes', icon: FileText },

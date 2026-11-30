@@ -122,6 +122,110 @@ describe('chat engine', () => {
     expect(String(toolMessage?.content)).toContain('iso')
   })
 
+  it('asks the user a questionnaire and feeds the answers back', async () => {
+    completionMock
+      .mockResolvedValueOnce({
+        content: 'Before I write this, a quick question.',
+        reasoning: 'The scope is ambiguous.',
+        toolCalls: [
+          {
+            id: 'call-ask',
+            name: 'ask_user',
+            arguments: JSON.stringify({
+              title: 'Note setup',
+              questions: [
+                {
+                  id: 'scope',
+                  prompt: 'What should the note cover?',
+                  type: 'single',
+                  options: ['This note only', 'The whole folder'],
+                },
+              ],
+            }),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ content: 'Creating it now.', reasoning: '', toolCalls: [] })
+
+    const requestQuestionnaire = vi.fn().mockResolvedValue({
+      status: 'answered',
+      answers: [
+        {
+          id: 'scope',
+          prompt: 'What should the note cover?',
+          selected: ['This note only'],
+        },
+      ],
+    })
+
+    const result = await runChatTurn({
+      messages: [userMessage({ content: 'Write a summary' })],
+      userId: 'user-1',
+      agentMode: false,
+      callbacks: { requestQuestionnaire },
+    })
+
+    expect(requestQuestionnaire).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'call-ask',
+        title: 'Note setup',
+        questions: [
+          expect.objectContaining({
+            id: 'scope',
+            type: 'single',
+            options: [
+              { label: 'This note only' },
+              { label: 'The whole folder' },
+            ],
+          }),
+        ],
+      })
+    )
+    expect(result.text).toBe('Before I write this, a quick question.\n\nCreating it now.')
+    expect(result.toolCalls[0]).toMatchObject({ id: 'call-ask', status: 'done' })
+
+    const secondPayload = completionMock.mock.calls[1][0] as {
+      messages: Array<Record<string, unknown>>
+    }
+    const toolMessage = secondPayload.messages.find((message) => message.role === 'tool')
+    expect(String(toolMessage?.content)).toContain('This note only')
+    expect(String(toolMessage?.content)).toContain('"status":"answered"')
+  })
+
+  it('tells the model not to act when the questionnaire is skipped', async () => {
+    completionMock
+      .mockResolvedValueOnce({
+        content: '',
+        reasoning: '',
+        toolCalls: [
+          {
+            id: 'call-ask',
+            name: 'ask_user',
+            arguments: JSON.stringify({
+              questions: [{ id: 'scope', prompt: 'Scope?', options: ['A', 'B'] }],
+            }),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ content: 'What would you like instead?', reasoning: '', toolCalls: [] })
+
+    await runChatTurn({
+      messages: [userMessage()],
+      userId: 'user-1',
+      agentMode: false,
+      callbacks: {
+        requestQuestionnaire: vi.fn().mockResolvedValue({ status: 'cancelled' }),
+      },
+    })
+
+    const secondPayload = completionMock.mock.calls[1][0] as {
+      messages: Array<Record<string, unknown>>
+    }
+    const toolMessage = secondPayload.messages.find((message) => message.role === 'tool')
+    expect(String(toolMessage?.content)).toContain('"status":"cancelled"')
+    expect(String(toolMessage?.content)).toContain('Do not take any action')
+  })
+
   it('denies destructive tools without an explicit user confirmation', async () => {
     completionMock
       .mockResolvedValueOnce({

@@ -15,7 +15,7 @@ const ALLOWED_TOOL_NAMES = new Set([
   'create_project', 'update_project', 'list_folders', 'list_projects', 'list_tasks',
   'create_task', 'complete_task', 'update_task', 'delete_task', 'get_task_stats',
   'list_events', 'list_timetable_entries', 'create_event', 'update_event', 'delete_event',
-  'get_current_date', 'get_workspace_overview', 'delegate_subtask', 'list_decks', 'get_cards',
+  'get_current_date', 'get_workspace_overview', 'delegate_subtask', 'ask_user', 'list_decks', 'get_cards',
   'create_deck', 'add_cards', 'update_card', 'update_deck', 'delete_card', 'delete_deck',
   'get_stats', 'search_cards',
 ])

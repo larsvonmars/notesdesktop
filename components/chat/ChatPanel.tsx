@@ -25,11 +25,15 @@ import { MarkdownContent } from '@/components/ai/AIMarkdown'
 import ChatInput from './ChatInput'
 import ChatReasoningBlock from './ChatReasoningBlock'
 import ChatToolCallCard, { type ChatToolTarget } from './ChatToolCallCard'
+import { ChatQuestionnaire, ChatQuestionnaireSummary } from './ChatQuestionnaire'
+import { parseQuestionnaireResult } from '@/lib/chat/questionnaire'
 import type { ChatStarterPrompt } from '@/lib/chat/prompts'
 import type {
   ChatAttachment,
   ChatFocusContext,
   ChatMessage,
+  ChatQuestionnaireRequest,
+  ChatQuestionnaireResult,
   ChatStatus,
   ToolConfirmationRequest,
 } from '@/lib/chat/types'
@@ -64,6 +68,9 @@ export interface ChatPanelProps {
   /** Destructive tool awaiting explicit approval. */
   pendingToolConfirmation?: ToolConfirmationRequest | null
   onResolveToolConfirmation?: (approved: boolean) => void
+  /** Questionnaire the assistant is waiting on, rendered inline in the turn. */
+  pendingQuestionnaire?: ChatQuestionnaireRequest | null
+  onResolveQuestionnaire?: (result: ChatQuestionnaireResult) => void
   /** Jump from a tool result card to the created/read note, task or deck. */
   onOpenToolTarget?: (target: ChatToolTarget) => void
 }
@@ -147,6 +154,8 @@ interface BubbleProps {
   showAvatar: boolean
   copiedId: string | null
   onCopy: (id: string, text: string) => void
+  pendingQuestionnaire?: ChatQuestionnaireRequest | null
+  onResolveQuestionnaire?: (result: ChatQuestionnaireResult) => void
   onOpenToolTarget?: (target: ChatToolTarget) => void
 }
 
@@ -157,10 +166,19 @@ function MessageBubble({
   showAvatar,
   copiedId,
   onCopy,
+  pendingQuestionnaire,
+  onResolveQuestionnaire,
   onOpenToolTarget,
 }: BubbleProps) {
   const time = formatTime(message.createdAt)
   const toolCalls = message.toolCalls ?? []
+  // Questionnaires are a conversation prompt, not a tool log line: render them
+  // after the assistant's text so the intro sentence introduces the form.
+  const questionnaireCalls = toolCalls.filter((call) => call.name === 'ask_user')
+  const regularToolCalls = toolCalls.filter((call) => call.name !== 'ask_user')
+  const waitingForAnswer = Boolean(
+    pendingQuestionnaire && questionnaireCalls.some((call) => call.id === pendingQuestionnaire.id)
+  )
   const attachments = message.attachments ?? []
   const sources = message.sources ?? []
 
@@ -224,14 +242,14 @@ function MessageBubble({
       <div className="group/bubble min-w-0 flex-1">
         {message.reasoning && <ChatReasoningBlock text={message.reasoning} streaming={isStreaming} />}
 
-        {toolCalls.length > 0 && (
+        {regularToolCalls.length > 0 && (
           <section className="mb-2.5" aria-label="Tool activity">
             <h3 className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted">
               <Wrench className="h-3 w-3" aria-hidden="true" />
               Tool activity
             </h3>
             <div className="space-y-1.5">
-              {toolCalls.map((call) => (
+              {regularToolCalls.map((call) => (
                 <ChatToolCallCard key={call.id} call={call} onOpenTarget={onOpenToolTarget} />
               ))}
             </div>
@@ -246,7 +264,14 @@ function MessageBubble({
             <h3 className="mb-1.5 flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-accent">
               <Sparkles className="h-3 w-3" aria-hidden="true" />
               Answer
-              {isStreaming && <span className="ml-auto normal-case tracking-normal text-muted">Writing…</span>}
+              {isStreaming &&
+                (waitingForAnswer ? (
+                  <span className="ml-auto normal-case tracking-normal text-accent">
+                    Waiting for your answer
+                  </span>
+                ) : (
+                  <span className="ml-auto normal-case tracking-normal text-muted">Writing…</span>
+                ))}
             </h3>
             <MarkdownContent content={message.content} />
           </section>
@@ -267,6 +292,28 @@ function MessageBubble({
               </span>
             </div>
           )
+        )}
+
+        {questionnaireCalls.length > 0 && (
+          <div className="mt-2 space-y-1.5">
+            {questionnaireCalls.map((call) => {
+              if (pendingQuestionnaire?.id === call.id) {
+                return (
+                  <ChatQuestionnaire
+                    key={call.id}
+                    request={pendingQuestionnaire}
+                    onSubmit={(answers) =>
+                      onResolveQuestionnaire?.({ status: 'answered', answers })
+                    }
+                    onCancel={() => onResolveQuestionnaire?.({ status: 'cancelled' })}
+                  />
+                )
+              }
+              const result = parseQuestionnaireResult(call.result)
+              if (result) return <ChatQuestionnaireSummary key={call.id} result={result} />
+              return <ChatToolCallCard key={call.id} call={call} onOpenTarget={onOpenToolTarget} />
+            })}
+          </div>
         )}
 
         {(message.content || toolCalls.length > 0) &&
@@ -393,6 +440,8 @@ export default function ChatPanel({
   onOpenHistory,
   pendingToolConfirmation = null,
   onResolveToolConfirmation,
+  pendingQuestionnaire = null,
+  onResolveQuestionnaire,
   onOpenToolTarget,
 }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -475,18 +524,26 @@ export default function ChatPanel({
               <span
                 className={cn(
                   'h-1.5 w-1.5 shrink-0 rounded-full transition-colors',
-                  streaming ? 'animate-pulse-soft bg-warning' : agentMode ? 'bg-accent' : 'bg-success'
+                  pendingQuestionnaire
+                    ? 'bg-accent'
+                    : streaming
+                      ? 'animate-pulse-soft bg-warning'
+                      : agentMode
+                        ? 'bg-accent'
+                        : 'bg-success'
                 )}
                 aria-hidden="true"
               />
               <span className="shrink-0">
                 {status === 'submitted'
                   ? 'Starting…'
-                  : status === 'streaming'
-                    ? 'Working…'
-                    : agentMode
-                      ? 'Agent mode'
-                      : 'Ready'}
+                  : pendingQuestionnaire
+                    ? 'Waiting for your answer'
+                    : status === 'streaming'
+                      ? 'Working…'
+                      : agentMode
+                        ? 'Agent mode'
+                        : 'Ready'}
               </span>
               <span className="shrink-0" aria-hidden="true">
                 ·
@@ -590,6 +647,8 @@ export default function ChatPanel({
                       showAvatar={messageIndex === 0}
                       copiedId={copiedId}
                       onCopy={onCopy}
+                      pendingQuestionnaire={pendingQuestionnaire}
+                      onResolveQuestionnaire={onResolveQuestionnaire}
                       onOpenToolTarget={onOpenToolTarget}
                     />
                   )

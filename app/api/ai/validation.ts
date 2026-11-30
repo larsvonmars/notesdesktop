@@ -42,6 +42,7 @@ const ALLOWED_TOOL_NAMES = new Set([
   'get_current_date',
   'get_workspace_overview',
   'delegate_subtask',
+  'ask_user',
   // Learn workspace
   'list_decks',
   'get_cards',

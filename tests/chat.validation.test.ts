@@ -38,6 +38,7 @@ describe('AI validation for the chat view', () => {
         'get_task_stats',
         'list_timetable_entries',
         'delegate_subtask',
+        'ask_user',
       ].map(tool),
     }
 
@@ -46,6 +47,7 @@ describe('AI validation for the chat view', () => {
   })
 
   it('accepts the real tool definitions registered by the chat view', () => {
+    expect(BASE_CHAT_TOOLS.ask_user).toBeDefined()
     const result = validateAndSanitizeAIPayload({
       messages: [{ role: 'user', content: 'What is on my plate?' }],
       tools: toToolDefinitions(BASE_CHAT_TOOLS),

@@ -60,6 +60,8 @@ import { normalizeMindmapData } from '@/lib/mindmap/normalization'
 import type { MindmapData } from '@/lib/mindmap/types'
 import { notifyPlannerDataChanged } from '@/lib/planner/events'
 import { readPdfNote } from './pdf-ocr'
+import { formatQuestionnaireResult, normaliseQuestionnaireArgs } from './questionnaire'
+import type { ChatQuestionnaireDraft, ChatQuestionnaireResult } from './types'
 import { fetchWebPage, searchWeb } from './web-tools'
 
 export interface ChatToolDefinition {
@@ -89,6 +91,11 @@ export const SERVER_WEB_TOOL_DEFINITIONS: ChatServerToolDefinition[] = [
 export interface ChatToolContext {
   userId: string
   signal?: AbortSignal
+  /**
+   * Present a questionnaire and wait for the user's answers. Only the top-level
+   * chat turn provides this; sub-agents never ask the user questions.
+   */
+  askUser?: (request: ChatQuestionnaireDraft) => Promise<ChatQuestionnaireResult>
 }
 
 export interface ChatToolSpec {
@@ -518,6 +525,96 @@ const getCurrentDate: ChatToolSpec = {
       weekday: now.toLocaleDateString('en-US', { weekday: 'long' }),
       timezone: timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     })
+  },
+}
+
+const askUserTool: ChatToolSpec = {
+  definition: {
+    type: 'function',
+    function: {
+      name: 'ask_user',
+      description:
+        'Ask the user how to proceed. Opens a short questionnaire in the chat and waits for the answers. Use it before acting when the request is ambiguous, several approaches are plausible, or a wrong assumption would overwrite or delete data. Ask 1-4 focused questions with concrete options, all in one call. Do not use it for read-only work or trivial confirmations. The UI adds an "Other" option for choice questions, so do not add one yourself.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: {
+            type: 'string',
+            description: 'Short heading, e.g. "Before I create the note".',
+          },
+          description: {
+            type: 'string',
+            description: 'Optional one-sentence context shown under the title.',
+          },
+          questions: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 4,
+            description:
+              '1-4 focused questions. Put every question in this one call instead of asking sequentially.',
+            items: {
+              type: 'object',
+              properties: {
+                id: {
+                  type: 'string',
+                  description: 'Short stable id, e.g. "scope". Unique within the questionnaire.',
+                },
+                prompt: {
+                  type: 'string',
+                  description: 'The question itself, phrased clearly.',
+                },
+                header: {
+                  type: 'string',
+                  description: 'Optional 1-3 word label, e.g. "Scope".',
+                },
+                type: {
+                  type: 'string',
+                  enum: ['single', 'multi', 'text'],
+                  description:
+                    'single = pick one, multi = pick several, text = free text. Defaults to single when options are given, otherwise text.',
+                },
+                options: {
+                  type: 'array',
+                  minItems: 2,
+                  maxItems: 6,
+                  description: 'Concrete choices. Not needed for text questions.',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      label: { type: 'string', description: 'Choice text, short and specific.' },
+                      description: {
+                        type: 'string',
+                        description: 'Optional hint explaining the consequence of this choice.',
+                      },
+                    },
+                    required: ['label'],
+                  },
+                },
+                allowOther: {
+                  type: 'boolean',
+                  description:
+                    'Offer an "Other" free-text answer. Defaults to true for choice questions.',
+                },
+                required: {
+                  type: 'boolean',
+                  description: 'Whether an answer is required. Defaults to true.',
+                },
+              },
+              required: ['id', 'prompt'],
+            },
+          },
+        },
+        required: ['questions'],
+      },
+    },
+  },
+  execute: async (args, ctx) => {
+    const normalised = normaliseQuestionnaireArgs(args)
+    if (!normalised.ok) return normalised.error
+    if (!ctx.askUser) {
+      return 'Error: the questionnaire UI is not available in this context. Ask the user in plain text instead.'
+    }
+    return formatQuestionnaireResult(await ctx.askUser(normalised.request))
   },
 }
 
@@ -2576,6 +2673,7 @@ const getWorkspaceOverviewTool: ChatToolSpec = {
 /** Tools available in both chat and agent mode. */
 export const BASE_CHAT_TOOLS: Record<string, ChatToolSpec> = {
   get_current_date: getCurrentDate,
+  ask_user: askUserTool,
   list_folders: listFolders,
   list_projects: listProjects,
   list_notes: listNotes,

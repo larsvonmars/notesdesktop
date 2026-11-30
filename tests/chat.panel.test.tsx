@@ -4,7 +4,11 @@ import { describe, expect, it } from 'vitest'
 
 import ChatPanel from '@/components/chat/ChatPanel'
 import { CHAT_STARTERS } from '@/lib/chat/prompts'
-import type { ChatAttachment, ChatMessage } from '@/lib/chat/types'
+import type {
+  ChatAttachment,
+  ChatMessage,
+  ChatQuestionnaireRequest,
+} from '@/lib/chat/types'
 
 const baseProps = {
   title: 'New conversation',
@@ -224,5 +228,108 @@ describe('ChatPanel rich answer metadata', () => {
     expect(html).toContain('href="https://example.com/news"')
     expect(html).toContain('1.2k in · 80 out · 75% cached')
     expect(html).toContain('reached the output limit')
+  })
+})
+
+describe('ChatPanel questionnaires', () => {
+  const request: ChatQuestionnaireRequest = {
+    id: 'call-ask',
+    title: 'Note setup',
+    description: 'A couple of choices before I write.',
+    questions: [
+      {
+        id: 'scope',
+        prompt: 'What should the note cover?',
+        header: 'Scope',
+        type: 'single',
+        options: [
+          { label: 'This note only', description: 'Keep the change small' },
+          { label: 'The whole folder' },
+        ],
+        allowOther: true,
+        required: true,
+      },
+    ],
+  }
+
+  const messages: ChatMessage[] = [
+    { id: 'u1', role: 'user', content: 'Write a summary', createdAt: new Date().toISOString() },
+    {
+      id: 'a1',
+      role: 'assistant',
+      content: 'Before I write this, a quick question.',
+      createdAt: new Date().toISOString(),
+      toolCalls: [
+        {
+          id: 'call-ask',
+          name: 'ask_user',
+          arguments: JSON.stringify({ questions: request.questions }),
+          status: 'running',
+        },
+      ],
+    },
+  ]
+
+  it('renders the inline questionnaire while the tool is waiting', () => {
+    const html = renderToStaticMarkup(
+      <ChatPanel
+        {...baseProps}
+        messages={messages}
+        status="streaming"
+        pendingQuestionnaire={request}
+        onResolveQuestionnaire={() => {}}
+      />
+    )
+
+    expect(html).toContain('Before I continue')
+    expect(html).toContain('Note setup')
+    expect(html).toContain('What should the note cover?')
+    expect(html).toContain('This note only')
+    expect(html).toContain('Something else')
+    expect(html).toContain('Send answers')
+    expect(html).toContain('Waiting for your answer')
+    expect(html).not.toContain('Writing…')
+    // The intro sentence must come before the form, not after a tool log.
+    expect(html.indexOf('Before I write this')).toBeGreaterThan(-1)
+    expect(html.indexOf('Before I continue')).toBeGreaterThan(
+      html.indexOf('Before I write this')
+    )
+    // The questionnaire is a conversation prompt, not a tool log entry.
+    expect(html).not.toContain('Tool activity')
+    expect(html).not.toContain('Ask you a questionnaire')
+  })
+
+  it('renders the answered summary in place of the questionnaire', () => {
+    const answered: ChatMessage[] = [
+      messages[0],
+      {
+        ...messages[1],
+        toolCalls: [
+          {
+            id: 'call-ask',
+            name: 'ask_user',
+            arguments: JSON.stringify({ questions: request.questions }),
+            status: 'done',
+            result: JSON.stringify({
+              status: 'answered',
+              answers: [
+                {
+                  id: 'scope',
+                  prompt: 'What should the note cover?',
+                  selected: ['This note only'],
+                },
+              ],
+            }),
+          },
+        ],
+      },
+    ]
+
+    const html = renderToStaticMarkup(<ChatPanel {...baseProps} messages={answered} />)
+
+    expect(html).toContain('Questionnaire answered')
+    expect(html).toContain('What should the note cover?')
+    expect(html).toContain('This note only')
+    expect(html).not.toContain('Send answers')
   })
 })

@@ -497,6 +497,12 @@ async function runConversation(options: RunConversationOptions): Promise<ChatTur
       {
         onText: (delta) => {
           if (signal?.aborted) return
+          // Separate the text of consecutive tool steps so a preamble before
+          // `ask_user` does not run into the answer that follows it.
+          if (!stepText && text) {
+            text += '\n\n'
+            callbacks?.onText?.('\n\n')
+          }
           stepText += delta
           text += delta
           callbacks?.onText?.(delta)
@@ -522,6 +528,10 @@ async function runConversation(options: RunConversationOptions): Promise<ChatTur
 
     // Non-streaming transports (rare) return the whole answer at once.
     if (!stepText && result.content) {
+      if (text) {
+        text += '\n\n'
+        callbacks?.onText?.('\n\n')
+      }
       text += result.content
       callbacks?.onText?.(result.content)
     }
@@ -620,6 +630,16 @@ async function runConversation(options: RunConversationOptions): Promise<ChatTur
       }
       collected.push(entry)
 
+      // The questionnaire tool waits for the user; bind the request to this
+      // call id so the UI can render it inline next to the right step.
+      const executeCtx: ChatToolContext = callbacks?.requestQuestionnaire
+        ? {
+            ...ctx,
+            askUser: (request) =>
+              callbacks.requestQuestionnaire!({ ...request, id: call.id }),
+          }
+        : ctx
+
       const spec = tools[call.name]
       let output: string
       if (!spec) {
@@ -651,7 +671,7 @@ async function runConversation(options: RunConversationOptions): Promise<ChatTur
               return { call, output }
             }
           }
-          output = summariseToolOutput(await spec.execute(args, ctx))
+          output = summariseToolOutput(await spec.execute(args, executeCtx))
           entry.status = 'done'
           entry.result = output
         } catch (error) {

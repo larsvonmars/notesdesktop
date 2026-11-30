@@ -1,6 +1,6 @@
 'use client'
 
-import { FileText, Plus, Search } from 'lucide-react'
+import { FileText, Plus, Search, Sparkles } from 'lucide-react'
 import type { NoteSummary, NoteType } from '@/lib/notes'
 import { formatModShortcut } from '@/lib/platform'
 import { getNoteTypeVisual, getOrderedNoteTypeVisuals } from './note-type-icons'
