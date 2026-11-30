@@ -71,8 +71,13 @@ export interface CommandPaletteProps {
   onOpenProject: (projectId: string) => void
   onCreateNote: (type: NoteType) => void
   onOpenHome: () => void
+  onOpenNotes?: () => void
   onOpenTasks: () => void
   onOpenFiles: () => void
+  /** Open a specific Planner section (overview, calendar, …). */
+  onOpenPlannerSection?: (section: string) => void
+  /** Open the archived-projects manager. */
+  onOpenArchive?: () => void
   onOpenChat?: () => void
   onOpenLearn?: () => void
   /** Decks surface directly in the palette. */
@@ -103,8 +108,11 @@ export default function CommandPalette({
   onOpenProject,
   onCreateNote,
   onOpenHome,
+  onOpenNotes,
   onOpenTasks,
   onOpenFiles,
+  onOpenPlannerSection,
+  onOpenArchive,
   onOpenChat,
   onOpenLearn,
   learnDecks,
@@ -289,14 +297,40 @@ export default function CommandPalette({
         run: () => onOpenLearnDeck?.(card.deckId),
       }))
 
+    const plannerItems: PaletteItem[] = onOpenPlannerSection
+      ? [
+          ['overview', 'Planner overview', 'Today, week and plan status'],
+          ['tasks', 'Planner tasks', 'Everything on your plate'],
+          ['starred', 'Planner starred', 'Flagged tasks'],
+          ['projects', 'Planner projects', 'Tasks grouped by project'],
+          ['calendar', 'Planner calendar', 'Month, week, day and agenda'],
+          ['timetable', 'Planner timetable', 'Repeating weekly schedule'],
+          ['plan', 'Planner smart plan', 'Block out time for what matters'],
+          ['settings', 'Planner settings', 'Scheduling and reminder preferences'],
+        ].map(([section, label, hint]) => ({
+          key: `planner-${section}`,
+          label,
+          hint,
+          icon: ListTodo,
+          run: () => onOpenPlannerSection(section),
+        }))
+      : []
+
     const navigateItems: PaletteItem[] = [
       { key: 'nav-home', label: 'Go to Home', hint: 'Recent notes and quick actions', icon: Home, run: onOpenHome },
+      ...(onOpenNotes
+        ? [{ key: 'nav-notes', label: 'Open Notes', hint: 'All notes, folders and projects', icon: FileText, run: onOpenNotes } satisfies PaletteItem]
+        : []),
       { key: 'nav-tasks', label: 'Open Planner', hint: 'Tasks, calendar, timetable and smart plans', icon: ListTodo, run: onOpenTasks },
-      { key: 'nav-files', label: 'Open File Explorer', hint: 'Browse files', icon: FolderOpen, run: onOpenFiles },
+      { key: 'nav-files', label: 'Open Files', hint: 'Browse files attached to this workspace', icon: FolderOpen, run: onOpenFiles },
       { key: 'nav-chat', label: 'Open Chat', hint: 'Ask about your notes, projects and tasks', icon: MessagesSquare, run: () => onOpenChat?.() },
       { key: 'nav-learn', label: 'Open Learn', hint: 'Flashcards and study modes', icon: GraduationCap, run: () => onOpenLearn?.() },
+      ...(onOpenArchive
+        ? [{ key: 'nav-archive', label: 'Archived projects', hint: 'Restore or permanently delete archived work', icon: FolderOpen, run: onOpenArchive } satisfies PaletteItem]
+        : []),
       { key: 'nav-settings', label: 'Open Settings', hint: 'Account, appearance, startup', icon: Settings, run: onOpenSettings },
       { key: 'nav-shortcuts', label: 'Keyboard shortcuts', hint: 'Reference for formatting and navigation', icon: Keyboard, run: onOpenShortcuts },
+      ...plannerItems,
     ].filter((item) => matchesPaletteQuery(item.label, item.hint, query))
 
     return [
@@ -321,8 +355,11 @@ export default function CommandPalette({
     onOpenProject,
     onCreateNote,
     onOpenHome,
+    onOpenNotes,
     onOpenTasks,
     onOpenFiles,
+    onOpenPlannerSection,
+    onOpenArchive,
     onOpenChat,
     onOpenLearn,
     learnDecks,

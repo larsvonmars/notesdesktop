@@ -4,8 +4,8 @@ import { Ellipsis } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { WorkspaceView } from '@/lib/workspace/types'
 import {
-  RAIL_DESTINATIONS,
-  getViewNavigationById,
+  ALL_VIEW_NAVIGATION,
+  MOBILE_TAB_DESTINATIONS,
   type ViewNavigationItem,
 } from '@/lib/workspace/view-navigation'
 import { cn } from './utils'
@@ -14,8 +14,7 @@ export interface MobileTabBarProps {
   /** Active workspace view (Home === 'welcome'). */
   activeView: WorkspaceView
   onNavigate: (view: WorkspaceView) => void
-  onOpenSearch?: () => void
-  /** Opens the "More" sheet / drawer with secondary destinations. */
+  /** Opens the "More" sheet with secondary destinations and actions. */
   onOpenMore?: () => void
   className?: string
 }
@@ -27,31 +26,33 @@ interface TabItem {
   view?: WorkspaceView
 }
 
-/** Primary phone tabs, in display order. Labels/icons come from the shared nav metadata. */
-const PRIMARY_TAB_IDS: ViewNavigationItem['id'][] = ['home', 'notes', 'learn', 'tasks']
-
-const VIEW_TABS: TabItem[] = PRIMARY_TAB_IDS.flatMap((id) => {
-  const item = getViewNavigationById(id)
-  return item ? [{ id: item.id, label: item.label, icon: item.icon, view: item.view }] : []
-})
-
-/** Everything else lives behind "More" (plus the project dashboard, which has no rail slot). */
-const MORE_VIEWS: WorkspaceView[] = [
-  ...RAIL_DESTINATIONS.filter((item) => !PRIMARY_TAB_IDS.includes(item.id)).map(
-    (item) => item.view
-  ),
-  'projects',
-]
+/**
+ * Primary phone tabs, in rail order. Icons/labels come from the shared nav
+ * metadata, so rail and tab bar can never drift apart.
+ */
+const VIEW_TABS: TabItem[] = MOBILE_TAB_DESTINATIONS.map((item) => ({
+  id: item.id,
+  label: item.label,
+  icon: item.icon,
+  view: item.view,
+}))
 
 /**
- * Bottom glass navigation for phones. Five equal tabs (Home, Notes, Learn,
- * Planner, More) with a safe-area gutter; the active tab gets an accent pill and
- * aria-current="page". Search lives in the top bar; "More" opens the drawer.
+ * Every destination that does not own a tab. More is marked active whenever
+ * one of these views is open so the bar always explains where you are.
+ */
+const MORE_VIEWS: WorkspaceView[] = ALL_VIEW_NAVIGATION.filter(
+  (item: ViewNavigationItem) => !VIEW_TABS.some((tab) => tab.view === item.view)
+).map((item) => item.view)
+
+/**
+ * Bottom glass navigation for phones: Home, Notes, Planner, Learn and More.
+ * More opens a proper action sheet (not the library drawer), which is where
+ * Chat, Files, search, archive and account actions live.
  */
 export default function MobileTabBar({
   activeView,
   onNavigate,
-  onOpenSearch,
   onOpenMore,
   className = '',
 }: MobileTabBarProps) {
@@ -109,7 +110,7 @@ export default function MobileTabBar({
             onClick={onOpenMore}
             className={tabClass(moreActive)}
             aria-current={moreActive ? 'page' : undefined}
-            aria-label="More"
+            aria-label="More destinations and actions"
           >
             <span className={iconWrapClass(moreActive)} aria-hidden="true">
               <Ellipsis className="h-[19px] w-[19px]" strokeWidth={moreActive ? 2.2 : 1.85} />

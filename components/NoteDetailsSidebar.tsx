@@ -340,11 +340,13 @@ function NoteDetailsSidebar({
           : 'glass fixed bottom-0 right-0 top-[var(--topbar-height,56px)] z-30 hidden w-[280px] flex-col rounded-none border-l border-border transition-all duration-300 md:flex'
       }
       aria-label="Note details"
+      role={overlay ? 'dialog' : undefined}
+      aria-modal={overlay ? true : undefined}
     >
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-3 pt-4">
         <div className="min-w-0">
-          <div className={META}>Details</div>
+          <div className={META}>Note</div>
           <div className="mt-1 truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground" title={displayName}>{displayName}</div>
         </div>
         <button
@@ -421,7 +423,7 @@ function NoteDetailsSidebar({
 
         {/* Metadata Section */}
         <div className="border-t border-border px-4 py-3.5">
-          <div className={`${META} mb-2.5 block`}>Details</div>
+          <div className={`${META} mb-2.5 block`}>Properties</div>
           
           <div className="space-y-1">
             {/* Note Type */}

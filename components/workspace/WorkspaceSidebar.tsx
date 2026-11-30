@@ -3,6 +3,7 @@
 import { useEffect, type ComponentProps, type TouchEvent } from 'react'
 import {
   LogOut,
+  MessagesSquare,
   Moon,
   PanelLeftOpen,
   Settings,
@@ -310,6 +311,18 @@ export default function WorkspaceSidebar({
               {userEmail ? <p className="truncate text-[11px] text-muted">{userEmail}</p> : null}
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobileNav()
+              onSwitchView('chat')
+            }}
+            className="glass-row focus-ring mb-1 mt-1 items-center gap-2.5 px-2 py-2 text-[13px] font-medium"
+          >
+            <MessagesSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Chat</span>
+          </button>
 
           <div className="mt-1 grid grid-cols-2 gap-1">
             <button

@@ -1,6 +1,12 @@
-import { AI_MODEL, AI_REASONING_EFFORT, AI_THINKING } from '@/lib/ai-model'
+import {
+  AI_MAX_OUTPUT_TOKENS,
+  AI_MODEL,
+  AI_REASONING_EFFORT,
+  AI_THINKING,
+  isAIReasoningEffort,
+} from '@/lib/ai-model'
 
-const ALLOWED_ROLES = new Set(['system', 'user', 'assistant', 'tool'])
+const ALLOWED_ROLES = new Set(['system', 'user', 'assistant', 'tool', 'latest_reminder'])
 const ALLOWED_TOOL_NAMES = new Set([
   'list_notes',
   'read_note',
@@ -15,7 +21,6 @@ const ALLOWED_TOOL_NAMES = new Set([
   'append_to_note',
   'update_note',
   'delete_note',
-  'create_mindmap_note',
   'create_data_sheet_note',
   'create_bullet_journal_note',
   'create_folder',
@@ -49,14 +54,19 @@ const ALLOWED_TOOL_NAMES = new Set([
   'get_stats',
   'search_cards',
 ])
-const MAX_MESSAGES = 100
-const MAX_MESSAGE_CONTENT_CHARS = 320000
-const MAX_TOTAL_MESSAGE_CHARS = 640000
-const MAX_TOOL_COUNT = 48
+
+/** DeepSeek server-side web tools are declared bare, without a JSON schema. */
+const ALLOWED_SERVER_TOOL_TYPES = new Set(['deepseek_web_search', 'deepseek_read_url'])
+
+const MAX_MESSAGES = 300
+const MAX_MESSAGE_CONTENT_CHARS = 1_500_000
+const MAX_TOTAL_MESSAGE_CHARS = 2_400_000
+const MAX_TOOL_COUNT = 64
 /** A single user message may mix text with a handful of images (vision). */
 const MAX_CONTENT_PARTS = 8
 /** Base64 image payload ceiling (~9 MB decoded) per image part. */
 const MAX_IMAGE_URL_CHARS = 12_000_000
+const IMAGE_DETAILS = new Set(['low', 'high', 'original', 'auto'])
 
 type ValidationSuccess = {
   valid: true
@@ -97,6 +107,12 @@ function getContentChars(content: unknown): number | null {
       if (!isRecord(imageUrl) || typeof imageUrl.url !== 'string') return null
       if (!/^(data:image\/(png|jpe?g|webp|gif);base64,|https:\/\/)/i.test(imageUrl.url)) return null
       if (imageUrl.url.length > MAX_IMAGE_URL_CHARS) return null
+      if (
+        imageUrl.detail !== undefined &&
+        (typeof imageUrl.detail !== 'string' || !IMAGE_DETAILS.has(imageUrl.detail))
+      ) {
+        return null
+      }
       continue
     }
     return null
@@ -109,18 +125,32 @@ function validateMessages(messages: unknown): messages is Array<Record<string, u
     return false
   }
 
-  return messages.every(message => {
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index]
     if (!isRecord(message)) return false
     const role = message.role
     const content = message.content
     if (typeof role !== 'string' || !ALLOWED_ROLES.has(role)) return false
-    // Rich (multipart) content is only accepted from the user turn; tool and
-    // assistant messages must stay plain text.
+    // Rich (multipart) content is only accepted from the user turn; tool,
+    // assistant and reminder messages must stay plain text.
     if (Array.isArray(content) && role !== 'user') return false
     const chars = getContentChars(content)
     if (chars === null) return false
-    return chars <= MAX_MESSAGE_CONTENT_CHARS
-  })
+    if (role === 'latest_reminder' && typeof content !== 'string') return false
+    if (chars > MAX_MESSAGE_CONTENT_CHARS) return false
+
+    if (role === 'latest_reminder' && messages[index + 1]?.role !== 'user') return false
+
+    if (message.reasoning_content !== undefined && typeof message.reasoning_content !== 'string') {
+      return false
+    }
+    if (message.tool_calls !== undefined && !Array.isArray(message.tool_calls)) return false
+    if (message.server_tool_calls !== undefined && !Array.isArray(message.server_tool_calls)) {
+      return false
+    }
+  }
+
+  return true
 }
 
 function getTotalMessageChars(messages: Array<Record<string, unknown>>): number {
@@ -132,7 +162,12 @@ function validateTools(tools: unknown): tools is Array<Record<string, unknown>> 
 
   return tools.every(tool => {
     if (!isRecord(tool)) return false
+
+    if (typeof tool.type === 'string' && ALLOWED_SERVER_TOOL_TYPES.has(tool.type)) {
+      return true
+    }
     if (tool.type !== 'function') return false
+
     const fn = tool.function
     if (!isRecord(fn)) return false
 
@@ -149,6 +184,15 @@ function validateTools(tools: unknown): tools is Array<Record<string, unknown>> 
   })
 }
 
+function isNamedToolChoice(toolChoice: unknown): boolean {
+  return (
+    isRecord(toolChoice) &&
+    toolChoice.type === 'function' &&
+    isRecord(toolChoice.function) &&
+    typeof toolChoice.function.name === 'string'
+  )
+}
+
 function validateToolChoice(toolChoice: unknown): boolean {
   if (toolChoice === 'auto' || toolChoice === 'none' || toolChoice === 'required') return true
   if (!isRecord(toolChoice)) return false
@@ -161,6 +205,16 @@ function validateToolChoice(toolChoice: unknown): boolean {
 function validateResponseFormat(responseFormat: unknown): boolean {
   if (!isRecord(responseFormat)) return false
   return responseFormat.type === 'text' || responseFormat.type === 'json_object'
+}
+
+function validateTitle(title: unknown): boolean {
+  return isRecord(title) && typeof title.enabled === 'boolean'
+}
+
+function validateStreamOptions(options: unknown): boolean {
+  if (!isRecord(options)) return false
+  if (options.include_usage !== undefined && typeof options.include_usage !== 'boolean') return false
+  return true
 }
 
 export function validateAndSanitizeAIPayload(
@@ -187,44 +241,60 @@ export function validateAndSanitizeAIPayload(
     }
   }
 
-  // The app always talks to the newest DeepSeek Flash with thinking enabled.
-  // Model, thinking and sampling controls are pinned server-side; any
-  // client-supplied model/thinking/temperature fields are intentionally ignored
-  // so the assistant cannot be pointed anywhere else.
+  if (input.tools !== undefined && !validateTools(input.tools)) {
+    return {
+      valid: false,
+      message: 'Invalid payload: tools must be a valid list of supported function tool definitions.',
+    }
+  }
+
+  if (input.tool_choice !== undefined && !validateToolChoice(input.tool_choice)) {
+    return {
+      valid: false,
+      message: 'Invalid payload: tool_choice is not supported.',
+    }
+  }
+
+  // The app always talks to the newest DeepSeek Flash. Model and thinking mode
+  // are pinned server-side so clients cannot point the assistant elsewhere.
+  // DeepSeek rejects named/required tool_choice in thinking mode, so those
+  // requests automatically run the tool-selection step without thinking.
+  const forcedChoice =
+    input.tool_choice === 'required' || isNamedToolChoice(input.tool_choice)
   const payload: Record<string, unknown> = {
     messages,
     model: AI_MODEL,
-    thinking: AI_THINKING,
+    thinking: forcedChoice ? { type: 'disabled' } : AI_THINKING,
     reasoning_effort: AI_REASONING_EFFORT,
+  }
+
+  if (input.reasoning_effort !== undefined) {
+    if (!isAIReasoningEffort(input.reasoning_effort)) {
+      return {
+        valid: false,
+        message: 'Invalid payload: reasoning_effort must be one of low, high or max.',
+      }
+    }
+    payload.reasoning_effort = input.reasoning_effort
   }
 
   const maxTokens = input.max_tokens
   if (maxTokens !== undefined) {
-    if (!Number.isInteger(maxTokens) || (maxTokens as number) < 1 || (maxTokens as number) > 16384) {
-      return { valid: false, message: 'Invalid payload: max_tokens must be an integer between 1 and 16384.' }
+    if (
+      !Number.isInteger(maxTokens) ||
+      (maxTokens as number) < 1 ||
+      (maxTokens as number) > AI_MAX_OUTPUT_TOKENS
+    ) {
+      return {
+        valid: false,
+        message: `Invalid payload: max_tokens must be an integer between 1 and ${AI_MAX_OUTPUT_TOKENS}.`,
+      }
     }
     payload.max_tokens = maxTokens
   }
 
-  if (input.tools !== undefined) {
-    if (!validateTools(input.tools)) {
-      return {
-        valid: false,
-        message: 'Invalid payload: tools must be a valid list of supported function tool definitions.',
-      }
-    }
-    payload.tools = input.tools
-  }
-
-  if (input.tool_choice !== undefined) {
-    if (!validateToolChoice(input.tool_choice)) {
-      return {
-        valid: false,
-        message: 'Invalid payload: tool_choice is not supported.',
-      }
-    }
-    payload.tool_choice = input.tool_choice
-  }
+  if (input.tools !== undefined) payload.tools = input.tools
+  if (input.tool_choice !== undefined) payload.tool_choice = input.tool_choice
 
   if (input.response_format !== undefined) {
     if (!validateResponseFormat(input.response_format)) {
@@ -234,6 +304,20 @@ export function validateAndSanitizeAIPayload(
       }
     }
     payload.response_format = input.response_format
+  }
+
+  if (input.title !== undefined) {
+    if (!validateTitle(input.title)) {
+      return { valid: false, message: 'Invalid payload: title must be an object with an enabled boolean.' }
+    }
+    payload.title = { enabled: (input.title as { enabled: boolean }).enabled }
+  }
+
+  if (input.stream_options !== undefined) {
+    if (!validateStreamOptions(input.stream_options)) {
+      return { valid: false, message: 'Invalid payload: stream_options is not supported.' }
+    }
+    payload.stream_options = input.stream_options
   }
 
   const stream = options?.forceStream ? true : input.stream

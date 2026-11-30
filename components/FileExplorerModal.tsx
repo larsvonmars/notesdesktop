@@ -79,6 +79,9 @@ export interface FileExplorerModalProps {
   uploadPath?: string
   /** Render as a full view (no overlay) */
   asView?: boolean
+  /** Increment to open the upload picker from the shared top bar. */
+  uploadSignal?: number
+  onUploadSignalConsumed?: () => void
 }
 
 type ViewMode = 'grid' | 'list'
@@ -131,6 +134,8 @@ export default function FileExplorerModal({
   initialPath = '',
   uploadPath,
   asView = false,
+  uploadSignal = 0,
+  onUploadSignalConsumed,
 }: FileExplorerModalProps) {
   const toast = useToast()
 
@@ -363,6 +368,20 @@ export default function FileExplorerModal({
     },
     [handleUpload]
   )
+
+  // Shared top-bar "Upload" action: open the picker once the view is mounted
+  // and acknowledge the signal so remounting does not reopen it.
+  const consumedUploadSignalRef = useRef(0)
+  useEffect(() => {
+    if (!uploadSignal) {
+      consumedUploadSignalRef.current = 0
+      return
+    }
+    if (uploadSignal === consumedUploadSignalRef.current) return
+    consumedUploadSignalRef.current = uploadSignal
+    fileInputRef.current?.click()
+    onUploadSignalConsumed?.()
+  }, [uploadSignal, onUploadSignalConsumed])
 
   // Drag and drop
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -909,18 +928,21 @@ export default function FileExplorerModal({
         asView={asView}
         className={asView ? '!bg-transparent' : undefined}
       >
-          {/* ============ HEADER ============ */}
-          <ModalHeader onClose={onClose} closeAriaLabel="Close file explorer">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)] text-accent">
-              <FolderOpen size={17} strokeWidth={1.9} aria-hidden />
-            </span>
-            <div className="min-w-0">
-              <ModalTitle className="truncate">{title}</ModalTitle>
-              <p className="mt-0.5 truncate text-xs leading-5 text-muted">
-                {isSelectMode ? 'Select files to attach' : 'Manage your uploaded files'}
-              </p>
-            </div>
-          </ModalHeader>
+          {/* ============ HEADER (modal only; the shell top bar owns the
+              title and breadcrumb when this renders as a full view) ============ */}
+          {!asView && (
+            <ModalHeader onClose={onClose} closeAriaLabel="Close file explorer">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)] text-accent">
+                <FolderOpen size={17} strokeWidth={1.9} aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <ModalTitle className="truncate">{title}</ModalTitle>
+                <p className="mt-0.5 truncate text-xs leading-5 text-muted">
+                  {isSelectMode ? 'Select files to attach' : 'Manage your uploaded files'}
+                </p>
+              </div>
+            </ModalHeader>
+          )}
 
           {uploadPathSegments.length > 0 && (
             <div className="border-b border-border bg-[var(--surface-sunken)] px-4 py-2 sm:px-5">
@@ -1037,20 +1059,22 @@ export default function FileExplorerModal({
                 <FolderPlus size={16} />
               </button>
 
-              {/* Upload */}
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
-                className="glass-btn-primary h-8 gap-1.5 px-3 text-xs"
-                title="Upload files"
-              >
-                {isUploading ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Upload size={16} />
-                )}
-                <span className="hidden sm:inline">Upload</span>
-              </button>
+              {/* Upload — the shared top bar owns this action in view mode */}
+              {!asView && (
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isUploading}
+                  className="glass-btn-primary h-8 gap-1.5 px-3 text-xs"
+                  title="Upload files"
+                >
+                  {isUploading ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Upload size={16} />
+                  )}
+                  <span className="hidden sm:inline">Upload</span>
+                </button>
+              )}
 
               {/* Refresh */}
               <button
@@ -1305,7 +1329,7 @@ export default function FileExplorerModal({
                   </button>
                 </>
               )}
-              {!isSelectMode && (
+              {!isSelectMode && !asView && (
                 <button
                   onClick={onClose}
                   className="glass-btn h-8 px-3.5 text-xs font-medium"

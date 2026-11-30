@@ -16,7 +16,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import type { NoteType } from '@/lib/notes'
 import { formatModShortcut } from '@/lib/platform'
-import type { Breadcrumb, TopBarMenuItem } from './types'
+import type { Breadcrumb, TopBarAction, TopBarMenuItem } from './types'
 import { getOrderedNoteTypeVisuals } from './note-type-icons'
 import { cn } from './utils'
 
@@ -47,6 +47,8 @@ export interface TopBarProps {
   onToggleNoteList?: () => void
   detailsOpen?: boolean
   onToggleDetails?: () => void
+  /** Compact view-specific actions shown beside the primary action. */
+  secondaryActions?: TopBarAction[]
   /** Extra actions for the overflow menu (Files, Archive, Settings, …). */
   overflowItems?: TopBarMenuItem[]
   /** Mobile only: opens the library drawer. */
@@ -100,6 +102,7 @@ export default function TopBar({
   searchShortcut,
   onCreateNote,
   primaryAction,
+  secondaryActions,
   noteListOpen = false,
   onToggleNoteList,
   detailsOpen = false,
@@ -173,7 +176,7 @@ export default function TopBar({
       ) : null}
 
       {hasHistory ? (
-        <div className="hidden shrink-0 items-center gap-0.5 md:flex">
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             onClick={onBack}
@@ -188,7 +191,7 @@ export default function TopBar({
             type="button"
             onClick={onForward}
             disabled={!canGoForward || !onForward}
-            className="glass-btn-ghost focus-ring disabled:pointer-events-none disabled:opacity-35"
+            className="glass-btn-ghost focus-ring hidden disabled:pointer-events-none disabled:opacity-35 md:inline-flex"
             aria-label="Go forward"
             title={`Forward (${formatModShortcut(']')})`}
           >
@@ -344,6 +347,35 @@ export default function TopBar({
           <span className="hidden truncate text-[13px] xl:inline">Search or jump to…</span>
           <span className="kbd ml-auto hidden shrink-0 xl:inline-flex">{resolvedSearchShortcut}</span>
         </button>
+      ) : null}
+
+      {secondaryActions && secondaryActions.length > 0 ? (
+        <div className="flex shrink-0 items-center gap-0.5">
+          {secondaryActions.map((action) => {
+            const ActionIcon = action.icon
+            const hint = action.shortcut ? `${action.label} (${action.shortcut})` : action.label
+            return (
+              <button
+                key={action.id}
+                type="button"
+                onClick={action.onClick}
+                className={cn(
+                  'glass-btn-ghost focus-ring h-8 w-8',
+                  action.pressed ? 'text-accent' : 'text-muted'
+                )}
+                aria-label={hint}
+                title={hint}
+                aria-pressed={action.pressed}
+              >
+                {ActionIcon ? (
+                  <ActionIcon className="h-[17px] w-[17px]" aria-hidden="true" />
+                ) : (
+                  <span className="text-[13px] font-semibold">{action.label.slice(0, 1)}</span>
+                )}
+              </button>
+            )
+          })}
+        </div>
       ) : null}
 
       {primaryAction ? (

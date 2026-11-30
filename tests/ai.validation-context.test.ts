@@ -19,9 +19,9 @@ describe('AI validation and context shaping', () => {
     const payload = {
       model: 'deepseek-flash',
       messages: [
-        { role: 'user', content: 'a'.repeat(250000) },
-        { role: 'assistant', content: 'b'.repeat(250000) },
-        { role: 'user', content: 'c'.repeat(250000) },
+        { role: 'user', content: 'a'.repeat(900000) },
+        { role: 'assistant', content: 'b'.repeat(900000) },
+        { role: 'user', content: 'c'.repeat(900000) },
       ],
     }
 
@@ -82,7 +82,8 @@ describe('AI validation and context shaping', () => {
     if (result.valid) {
       expect(result.payload.model).toBe('deepseek-flash')
       expect(result.payload.thinking).toEqual({ type: 'enabled' })
-      expect(result.payload.reasoning_effort).toBe('high')
+      // Effort is validated and honoured; model and thinking mode stay pinned.
+      expect(result.payload.reasoning_effort).toBe('max')
     }
   })
 

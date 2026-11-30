@@ -25,7 +25,6 @@ import {
   X,
   LayoutDashboard,
   Hash,
-  Clock,
   Inbox,
   Archive,
   Layers,
@@ -185,8 +184,16 @@ export interface SidebarTreeProps {
   selectedNoteId?: string
   selectedFolderId: string | null
   selectedProjectId: string | null
+  /** True while the Home "Unfiled" scope is active. */
+  unfiledOnly?: boolean
   onSelectNote: (note: NoteSummary) => void
   onSelectFolder: (folderId: string | null) => void
+  /** Select a project as the note-list scope (without leaving Notes). */
+  onSelectProject: (projectId: string) => void
+  /** Restore the workspace-wide note scope. */
+  onSelectAllNotes: () => void
+  /** Show notes that belong to neither a folder nor a project. */
+  onSelectUnfiled: () => void
   onNewNote: (noteType?: string, folderId?: string | null, projectId?: string | null) => void
   onCreateFolder: (parentId: string | null, projectId?: string | null) => void
   onRenameFolder: (folderId: string, newName: string) => void
@@ -243,8 +250,12 @@ export default function SidebarTree({
   selectedNoteId,
   selectedFolderId,
   selectedProjectId,
+  unfiledOnly = false,
   onSelectNote,
   onSelectFolder,
+  onSelectProject,
+  onSelectAllNotes,
+  onSelectUnfiled,
   onNewNote,
   onCreateFolder,
   onRenameFolder,
@@ -275,7 +286,7 @@ export default function SidebarTree({
   showHeader = true,
 }: SidebarTreeProps) {
   // Expanded state for projects and folders
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set(['__UNFILED__']))
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set())
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set())
   const [searchQuery, setSearchQuery] = useState('')
   const [filterNoteTypes, setFilterNoteTypes] = useState<Set<NoteType>>(() => new Set())
@@ -546,12 +557,6 @@ export default function SidebarTree({
   }, [projectTree])
 
   // Recent notes: 5 most recently updated, shown when not filtering
-  const recentNotes = useMemo(() => {
-    return [...allNotes]
-      .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
-      .slice(0, 5)
-  }, [allNotes])
-
   // Client-side check: is folderId a descendant of potentialAncestorId?
   const isFolderDescendant = useCallback((folderId: string, potentialAncestorId: string): boolean => {
     const check = (nodes: FolderNode[]): boolean => {
@@ -879,6 +884,58 @@ export default function SidebarTree({
   // before the hover-revealed buttons appear.
   const actionGroupCls = 'flex w-[50px] shrink-0 items-center justify-end gap-0.5'
 
+  const unfiledCount = useMemo(
+    () => allNotes.filter((note) => !note.folder_id && !note.project_id).length,
+    [allNotes],
+  )
+  const allNotesActive = !selectedFolderId && !selectedProjectId && !unfiledOnly
+  const unfiledActive = !selectedFolderId && !selectedProjectId && unfiledOnly
+
+  /**
+   * Pinned workspace scopes. These are the two places users need to be able to
+   * return to from anywhere: the whole workspace and the loose-notes inbox.
+   * They sit above the project tree so neither is ever "lost" after opening a
+   * note that lives in a folder.
+   */
+  const renderScopeShortcuts = () => (
+    <div className="space-y-0.5">
+      <button
+        type="button"
+        onClick={onSelectAllNotes}
+        aria-current={allNotesActive ? 'page' : undefined}
+        className={`glass-row group relative w-full cursor-pointer gap-2 ${rowHeightCls} ${
+          allNotesActive ? 'is-active font-medium' : ''
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-surface-active text-muted"
+        >
+          <FileText size={11} />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-left text-[13px]">All notes</span>
+        <span className={countCls}>{allNotes.length}</span>
+      </button>
+      <button
+        type="button"
+        onClick={onSelectUnfiled}
+        aria-current={unfiledActive ? 'page' : undefined}
+        className={`glass-row group relative w-full cursor-pointer gap-2 ${rowHeightCls} ${
+          unfiledActive ? 'is-active font-medium' : ''
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-surface-active text-muted"
+        >
+          <Inbox size={11} />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-left text-[13px]">Unfiled</span>
+        <span className={countCls}>{unfiledCount}</span>
+      </button>
+    </div>
+  )
+
   // ==================================================================
   // NOTE ROW
   // ==================================================================
@@ -958,7 +1015,13 @@ export default function SidebarTree({
         aria-current={isSelected ? 'page' : undefined}
         onDragStart={(e) => handleDragStart(e, { type: 'folder', id: folder.id })}
         onDragEnd={handleDragEnd}
-        onClick={() => { if (!isRenaming) toggleFolder(folder.id) }}
+        onClick={() => {
+          if (isRenaming) return
+          // A folder row is a scope, not just a disclosure control: clicking it
+          // opens that folder's note list and reveals its children.
+          onSelectFolder(folder.id)
+          if (!isExpanded) toggleFolder(folder.id)
+        }}
         onDoubleClick={() => {
           setInlineRename({ type: 'folder', id: folder.id, value: folder.name })
         }}
@@ -968,21 +1031,33 @@ export default function SidebarTree({
         onDragLeave={(e) => handleDragLeave(e, { kind: 'folder', id: folder.id })}
         onDrop={(e) => handleDrop(e, { kind: 'folder', id: folder.id })}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFolder(folder.id) }
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onSelectFolder(folder.id)
+            if (!isExpanded) toggleFolder(folder.id)
+          }
         }}
         className={`glass-row group relative cursor-pointer gap-1.5 ${rowHeightCls} ${
           isSelected ? 'is-active font-medium' : ''
         } ${isDropTarget ? 'ring-2 ring-accent bg-accent-light' : ''} ${isDragging ? 'opacity-40' : ''}`}
       >
-        <ChevronRight
-          size={12}
-          strokeWidth={2.25}
-          className={`h-3 w-3 shrink-0 transition-transform duration-200 ${
-            isExpanded ? 'rotate-90' : ''
-          } ${canExpand ? 'text-muted group-hover:text-foreground' : 'text-transparent'} ${
-            isSelected ? 'text-accent' : ''
-          }`}
-        />
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); toggleFolder(folder.id) }}
+          className="focus-ring flex h-5 w-5 shrink-0 items-center justify-center rounded"
+          aria-label={isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
+          tabIndex={-1}
+        >
+          <ChevronRight
+            size={12}
+            strokeWidth={2.25}
+            className={`h-3 w-3 shrink-0 transition-transform duration-200 ${
+              isExpanded ? 'rotate-90' : ''
+            } ${canExpand ? 'text-muted group-hover:text-foreground' : 'text-transparent'} ${
+              isSelected ? 'text-accent' : ''
+            }`}
+          />
+        </button>
         {isExpanded ? (
           <FolderOpen size={14} className={`shrink-0 ${folderIconCls}`} />
         ) : (
@@ -1093,7 +1168,14 @@ export default function SidebarTree({
           tabIndex={0}
           aria-expanded={hasChildren ? isExpanded : undefined}
           aria-current={isSelectedProject ? 'page' : undefined}
-          onClick={() => { if (!isRenaming) toggleProject(projectKey) }}
+          onClick={() => {
+            if (isRenaming) return
+            // Project header selects the project scope; the chevron (and the
+            // dashboard button) cover the other two intents.
+            if (node.project) onSelectProject(node.project.id)
+            else onSelectUnfiled()
+            if (!isExpanded) toggleProject(projectKey)
+          }}
           onDoubleClick={() => {
             if (node.project) {
               setInlineRename({ type: 'project', id: node.project.id, value: node.project.name })
@@ -1105,21 +1187,34 @@ export default function SidebarTree({
           onDragLeave={(e) => handleDragLeave(e, dropTargetHere)}
           onDrop={(e) => handleDrop(e, dropTargetHere)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleProject(projectKey) }
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              if (node.project) onSelectProject(node.project.id)
+              else onSelectUnfiled()
+              if (!isExpanded) toggleProject(projectKey)
+            }
           }}
           className={`glass-row group relative cursor-pointer gap-1.5 ${rowHeightCls} ${
             isSelectedProject ? 'is-active' : isActiveProject ? 'font-medium' : ''
           } ${isDropHere ? 'ring-2 ring-accent bg-accent-light' : ''}`}
         >
-          <ChevronRight
-            size={12}
-            strokeWidth={2.25}
-            className={`h-3 w-3 shrink-0 transition-transform duration-200 ${
-              isExpanded ? 'rotate-90' : ''
-            } ${hasChildren ? 'text-muted group-hover:text-foreground' : 'text-transparent'} ${
-              isSelectedProject ? 'text-accent' : ''
-            }`}
-          />
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); toggleProject(projectKey) }}
+            className="focus-ring flex h-5 w-5 shrink-0 items-center justify-center rounded"
+            aria-label={isExpanded ? `Collapse ${projectName}` : `Expand ${projectName}`}
+            tabIndex={-1}
+          >
+            <ChevronRight
+              size={12}
+              strokeWidth={2.25}
+              className={`h-3 w-3 shrink-0 transition-transform duration-200 ${
+                isExpanded ? 'rotate-90' : ''
+              } ${hasChildren ? 'text-muted group-hover:text-foreground' : 'text-transparent'} ${
+                isSelectedProject ? 'text-accent' : ''
+              }`}
+            />
+          </button>
           {node.project ? (
             <ProjectGlyph color={projectColor} name={node.project.name} />
           ) : (
@@ -1189,50 +1284,6 @@ export default function SidebarTree({
           </div>
         )}
       </div>
-    )
-  }
-
-  // ==================================================================
-  // RECENT ROW (compact "quick access" list)
-  // ==================================================================
-  const renderRecentList = () => {
-    if (recentNotes.length === 0) return null
-    return (
-      <section>
-        <div className={sectionLabelCls}>
-          <Clock size={11} className="text-muted opacity-70" />
-          <span>Recent</span>
-          <span className={`ml-auto ${countCls} normal-case tracking-normal`}>{recentNotes.length}</span>
-        </div>
-        <div className="space-y-0.5">
-          {recentNotes.map(note => {
-            const noteProject = note.project_id ? treeIndex.projectById.get(note.project_id) : undefined
-            const isActive = selectedNoteId === note.id
-            return (
-              <div
-                role="button"
-                tabIndex={0}
-                key={`recent-${note.id}`}
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => onSelectNote(note)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectNote(note) } }}
-                onContextMenu={(e) => handleNoteContextMenu(e, note)}
-                className={`glass-row group relative cursor-pointer ${rowHeightCls} ${isActive ? 'is-active' : ''}`}
-                title={note.title || 'Untitled'}
-              >
-                <NoteTypeGlyph noteType={note.note_type} />
-                <span className="min-w-0 flex-1 truncate text-[13px]">{note.title || 'Untitled'}</span>
-                {!isActive && noteProject && (
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full opacity-60"
-                    style={{ backgroundColor: noteProject.color ?? NEUTRAL_DOT }}
-                  />
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </section>
     )
   }
 
@@ -1510,7 +1561,7 @@ export default function SidebarTree({
 
             {/* Unfiled (always shown as a fallback) */}
             <button
-              onClick={() => { onToggleCollapsed(); onSelectFolder(null) }}
+              onClick={() => { onToggleCollapsed(); onSelectUnfiled() }}
               title="Unfiled"
               aria-label="Unfiled"
               className={`focus-ring relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-surface-hover ${
@@ -1629,10 +1680,6 @@ export default function SidebarTree({
   // EXPANDED VIEW
   // ==================================================================
   const hasAnyContent = projectTree.some(pt => pt.folders.length > 0 || pt.notes.length > 0)
-  const showFooterPrimary = Boolean(onOpenFileExplorer || (showHeader && (onOpenWelcome || onOpenTasks || onOpenLearn)))
-  const showFooterSecondary = Boolean(onOpenArchive || onOpenSettings)
-  const footerRowCls = 'glass-row h-8 w-full gap-2.5 px-2 text-[13px] text-muted hover:text-foreground'
-
   return (
     <>
       <div className="flex h-full w-full flex-col overflow-hidden">
@@ -1866,14 +1913,13 @@ export default function SidebarTree({
             renderSearchResults()
           ) : (
             <nav className="pb-1" aria-label="Library tree">
-              {renderRecentList()}
+              {renderScopeShortcuts()}
 
               {hasAnyContent ? (
-                <div className={recentNotes.length > 0 ? 'mt-2' : ''}>
-                  {recentNotes.length > 0 && <div className="glass-divider mb-1" />}
+                <div className="mt-2">
                   <div className={sectionLabelCls}>
                     <Layers size={11} className="text-muted opacity-70" />
-                    <span>Projects</span>
+                    <span>Projects & folders</span>
                     {projects.length > 0 && (
                       <span className={`ml-auto ${countCls} normal-case tracking-normal`}>{projects.length}</span>
                     )}
@@ -1902,56 +1948,6 @@ export default function SidebarTree({
           )}
         </div>
 
-        {/* ==== Footer ==== */}
-        {(showFooterPrimary || showFooterSecondary) && (
-        <div className="shrink-0 px-3 pb-2.5 pt-1.5">
-          <div className="glass-divider mb-1.5" />
-          <nav aria-label="Workspace" className="space-y-0.5">
-            {showHeader && onOpenWelcome && (
-              <button onClick={onOpenWelcome} className={footerRowCls}>
-                <Home size={15} className="shrink-0" />
-                <span className="flex-1 truncate text-left">Home</span>
-              </button>
-            )}
-            {showHeader && onOpenTasks && (
-              <button onClick={onOpenTasks} className={footerRowCls}>
-                <ListTodo size={15} className="shrink-0" />
-                <span className="flex-1 truncate text-left">Planner</span>
-              </button>
-            )}
-            {showHeader && onOpenLearn && (
-              <button onClick={onOpenLearn} className={footerRowCls}>
-                <GraduationCap size={15} className="shrink-0" />
-                <span className="flex-1 truncate text-left">Learn</span>
-              </button>
-            )}
-            {onOpenFileExplorer && (
-              <button onClick={onOpenFileExplorer} className={footerRowCls} title="File Explorer">
-                <FolderOpen size={15} className="shrink-0" />
-                <span className="flex-1 truncate text-left">Files</span>
-              </button>
-            )}
-            {showFooterPrimary && showFooterSecondary && <div className="glass-divider my-1.5" />}
-            {onOpenArchive && (
-              <button onClick={onOpenArchive} className={footerRowCls}>
-                <Archive size={15} className="shrink-0" />
-                <span className="flex-1 truncate text-left">Archive</span>
-                {archivedCount > 0 && (
-                  <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-surface-active px-1 text-[10.5px] font-semibold tabular-nums text-muted">
-                    {archivedCount}
-                  </span>
-                )}
-              </button>
-            )}
-            {onOpenSettings && (
-              <button onClick={onOpenSettings} className={footerRowCls}>
-                <Settings size={15} className="shrink-0" />
-                <span className="flex-1 truncate text-left">Settings</span>
-              </button>
-            )}
-          </nav>
-        </div>
-        )}
       </div>
 
       {/* ========== CONTEXT MENU ========== */}

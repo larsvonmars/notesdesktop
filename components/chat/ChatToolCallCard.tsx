@@ -122,6 +122,8 @@ const TOOL_META: Record<string, ToolMeta> = {
   read_pdf_note: { label: 'Read PDF & extract text', category: 'pdf', icon: FileText },
   search_web: { label: 'Search the web', category: 'web', icon: Search },
   fetch_web_page: { label: 'Fetch web page', category: 'web', icon: ExternalLink },
+  deepseek_web_search: { label: 'Deep web search', category: 'web', icon: Search },
+  deepseek_read_url: { label: 'Read web page', category: 'web', icon: ExternalLink },
   create_mindmap_note: { label: 'Create mind map', category: 'mindmaps', icon: Waypoints },
   update_mindmap_note: { label: 'Update mind map', category: 'mindmaps', icon: Waypoints },
   list_folders: { label: 'List folders', category: 'workspace', icon: FolderTree },
@@ -172,6 +174,13 @@ function parseArguments(raw: string): { values: Record<string, unknown> | null; 
 }
 
 function getArgumentSummary(args: Record<string, unknown>): string {
+  const queries = args.queries
+  if (Array.isArray(queries)) {
+    const text = queries
+      .filter((query): query is string => typeof query === 'string' && query.trim().length > 0)
+      .join(' · ')
+    if (text) return text.length > 100 ? `${text.slice(0, 100)}…` : text
+  }
   for (const key of SUMMARY_KEYS) {
     const value = args[key]
     if (typeof value === 'string' && value.trim()) {

@@ -58,13 +58,14 @@ async function requestDeepSeekTool<T>(
 
 export async function searchWeb(
   query: string,
-  count = 5,
+  count = 6,
   originalQuestion?: string,
+  needContent = false,
 ): Promise<string> {
   const response = await requestDeepSeekTool<SearchResponse>('search', {
     query,
     count,
-    need_content: false,
+    need_content: needContent,
     ...(originalQuestion ? { ori_question: originalQuestion.slice(0, 128) } : {}),
   })
   const results = Array.isArray(response.results) ? response.results : []
@@ -78,6 +79,9 @@ export async function searchWeb(
         result.url ? `URL: ${result.url}` : '',
         result.date ? `Date: ${result.date}` : '',
         result.summary || result.snippet || '',
+        result.content
+          ? `Content:\n${result.content.length > 6000 ? `${result.content.slice(0, 6000)}\n[... content truncated]` : result.content}`
+          : '',
       ]
         .filter(Boolean)
         .join('\n'),
@@ -92,8 +96,8 @@ export async function fetchWebPage(url: string): Promise<string> {
   const title = typeof response.title === 'string' && response.title.trim()
     ? response.title.trim()
     : url
-  const limitedContent = content.length > 10_000
-    ? `${content.slice(0, 10_000)}\n\n[... page content truncated]`
+  const limitedContent = content.length > 24_000
+    ? `${content.slice(0, 24_000)}\n\n[... page content truncated]`
     : content
   return `# ${title}\nURL: ${url}\n\n${limitedContent}`
 }

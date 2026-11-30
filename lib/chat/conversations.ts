@@ -1,14 +1,14 @@
 /** Conversation persistence for the Chat view (shared Supabase `chat_*` tables). */
 
 import { supabase } from '@/lib/supabase'
-import { AI_MODEL } from '@/lib/ai-model'
+import { AI_MODEL, AI_UTILITY_MAX_TOKENS, AI_UTILITY_REASONING_EFFORT } from '@/lib/ai-model'
 import { AUTO_TITLE_PROMPT } from './prompts'
 import { requestChatCompletion } from './transport'
 import type { ChatConversationSummary, ChatMessage } from './types'
 
 const CONVERSATION_COLUMNS = 'id, title, created_at, updated_at'
 const DEFAULT_TITLE = 'New conversation'
-const MAX_STORED_MESSAGE_CHARS = 20000
+const MAX_STORED_MESSAGE_CHARS = 200_000
 
 function toSummary(row: Record<string, unknown>): ChatConversationSummary {
   return {
@@ -118,11 +118,12 @@ export async function generateConversationTitle(firstUserMessage: string): Promi
   try {
     const result = await requestChatCompletion({
       model: AI_MODEL,
+      reasoning_effort: AI_UTILITY_REASONING_EFFORT,
       messages: [
         { role: 'system', content: AUTO_TITLE_PROMPT },
         { role: 'user', content: firstUserMessage.slice(0, 2000) },
       ],
-      max_tokens: 40,
+      max_tokens: Math.min(80, AI_UTILITY_MAX_TOKENS),
     })
     const title = result.content.replace(/^["'`]+|["'`]+$/g, '').trim().slice(0, 60)
     return title || fallback

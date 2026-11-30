@@ -1,5 +1,9 @@
 # MindViz Notes — Glass UI Redesign Spec (v1)
 
+> **Navigation model superseded:** see [UI_NAVIGATION_V2.md](./UI_NAVIGATION_V2.md)
+> for the integrated rail → contextual pane → content → details architecture.
+> This document remains the visual/glass design contract.
+
 > Single source of truth for the UI/navigation overhaul. Every agent implements
 > against this contract. If something here is impossible in your files, message
 > the Lead instead of inventing a different visual language.

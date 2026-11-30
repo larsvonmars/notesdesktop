@@ -11,7 +11,6 @@ import {
   conversationExists,
   createConversation,
   deleteConversation,
-  generateConversationTitle,
   listConversations,
   loadConversationMessages,
   renameConversation,
@@ -76,6 +75,9 @@ export interface ChatViewProps {
   initialPrompt?: string | null
   /** Prefilled into the composer once (e.g. "ask about this passage"). */
   initialDraft?: string | null
+  /** Increment to start a new conversation from the shared top bar. */
+  newChatSignal?: number
+  onNewChatSignalConsumed?: () => void
   onInitialPromptConsumed?: () => void
   onInitialDraftConsumed?: () => void
   onClearFocus?: () => void
@@ -87,6 +89,8 @@ export default function ChatView({
   focus = null,
   initialPrompt = null,
   initialDraft = null,
+  newChatSignal,
+  onNewChatSignalConsumed,
   onInitialPromptConsumed,
   onInitialDraftConsumed,
   onClearFocus,
@@ -277,6 +281,26 @@ export default function ChatView({
     clearLocalCache()
   }, [clearLocalCache, resolveToolConfirmation])
 
+  // The shared top bar can ask for a fresh conversation without navigating
+  // away from Chat. Ignore the initial mount value.
+  const newChatSignalRef = useRef(newChatSignal)
+  useEffect(() => {
+    if (!newChatSignal) {
+      newChatSignalRef.current = 0
+      return
+    }
+    if (newChatSignal === newChatSignalRef.current) {
+      // A signal delivered as the view mounts has already produced the empty
+      // conversation; just acknowledge it so it cannot fire again.
+      if (newChatSignal) onNewChatSignalConsumed?.()
+      return
+    }
+    newChatSignalRef.current = newChatSignal
+    resetConversation()
+    setHistoryOpen(false)
+    onNewChatSignalConsumed?.()
+  }, [newChatSignal, onNewChatSignalConsumed, resetConversation])
+
   const handleSelectConversation = useCallback(
     async (id: string) => {
       if (id === currentConversationId) {
@@ -343,6 +367,7 @@ export default function ChatView({
       role: 'user',
       content: text,
       attachments: attachments.length > 0 ? attachments : undefined,
+      focus: focus ?? undefined,
       createdAt: new Date().toISOString(),
     }
     const history = messages
@@ -361,8 +386,9 @@ export default function ChatView({
     // orphaned chat behind.
     let conversationId = currentConversationId
     let createdNow = false
+    let seedTitle = ''
     if (!conversationId) {
-      const seedTitle =
+      seedTitle =
         text.slice(0, 60) ||
         (attachments.some((attachment) => attachment.kind === 'document')
           ? 'Document chat'
@@ -381,6 +407,10 @@ export default function ChatView({
 
     await saveMessage(conversationId, 'user', persistedContent(userMessage))
 
+    const needsTitle =
+      createdNow ||
+      (Boolean(currentConversationId) && currentConversation?.title === DEFAULT_TITLE)
+
     const controller = new AbortController()
     abortRef.current = controller
 
@@ -398,6 +428,7 @@ export default function ChatView({
         forcedTool,
         focus,
         signal: controller.signal,
+        wantTitle: needsTitle,
         callbacks: {
           onText: (delta) => {
             setStatus('streaming')
@@ -436,7 +467,16 @@ export default function ChatView({
         content: result.text,
         reasoning: result.reasoning || message.reasoning,
         toolCalls: result.toolCalls,
+        sources: result.sources.length > 0 ? result.sources : undefined,
+        usage: result.usage,
+        finishReason: result.finishReason,
+        serverToolCalls:
+          result.serverToolCalls.length > 0 ? result.serverToolCalls : undefined,
       }))
+
+      if (!result.text.trim() && result.toolCalls.length === 0) {
+        throw new Error('The assistant returned an empty response. Please try again.')
+      }
 
       if (result.text.trim()) {
         await saveMessage(conversationId, 'assistant', result.text)
@@ -445,8 +485,14 @@ export default function ChatView({
       setStatus('ready')
       await refreshConversations()
 
-      if (createdNow && result.text.trim()) {
-        const generated = await generateConversationTitle(text || persistedContent(userMessage))
+      if (needsTitle) {
+        // DeepSeek writes the title together with the answer, so no extra title
+        // request (and no extra cost) is needed.
+        const generated =
+          result.title?.trim() ||
+          text.replace(/\s+/g, ' ').slice(0, 60) ||
+          seedTitle ||
+          persistedContent(userMessage).replace(/\s+/g, ' ').slice(0, 60)
         if (generated) {
           await renameConversation(conversationId, generated)
           await refreshConversations()
@@ -475,6 +521,7 @@ export default function ChatView({
   }, [
     agentMode,
     attachments,
+    currentConversation,
     currentConversationId,
     focus,
     forcedTool,
@@ -521,6 +568,21 @@ export default function ChatView({
 
   return (
     <div className="flex h-full min-h-0">
+      <ChatSidebar
+        className="hidden lg:flex"
+        conversations={conversations}
+        currentId={currentConversationId}
+        loading={conversationsLoading}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={() => setSidebarCollapsed((previous) => !previous)}
+        onSelect={handleSelectConversation}
+        onNew={() => {
+          resetConversation()
+          setHistoryOpen(false)
+        }}
+        onDelete={handleDeleteConversation}
+      />
+
       <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 sm:p-3">
         <div className={cn('glass-card flex min-h-0 flex-1 flex-col overflow-hidden')}>
           <ChatPanel
@@ -557,21 +619,6 @@ export default function ChatView({
           />
         </div>
       </div>
-
-      <ChatSidebar
-        className="hidden xl:flex"
-        conversations={conversations}
-        currentId={currentConversationId}
-        loading={conversationsLoading}
-        collapsed={sidebarCollapsed}
-        onToggleCollapsed={() => setSidebarCollapsed((previous) => !previous)}
-        onSelect={handleSelectConversation}
-        onNew={() => {
-          resetConversation()
-          setHistoryOpen(false)
-        }}
-        onDelete={handleDeleteConversation}
-      />
 
       <ChatSidebarDrawer
         open={historyOpen}

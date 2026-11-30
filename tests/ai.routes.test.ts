@@ -145,8 +145,9 @@ describe('AI proxy routes', () => {
     const requestInit = fetchMock.mock.calls[0]?.[1] as RequestInit
     const body = JSON.parse(String(requestInit.body))
     expect(body.model).toBe('deepseek-flash')
+    // Thinking mode is pinned; effort is validated and honoured.
     expect(body.thinking).toEqual({ type: 'enabled' })
-    expect(body.reasoning_effort).toBe('high')
+    expect(body.reasoning_effort).toBe('max')
     expect(body.temperature).toBeUndefined()
   })
 

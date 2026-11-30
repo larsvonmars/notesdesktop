@@ -109,6 +109,7 @@ export interface ProjectDashboardProps {
   folders: Folder[]
   onSelectNote: (note: Note) => void
   onUpdateProject: (id: string, updates: Partial<Project>) => void
+  onCreateNote?: () => void
   onClose: () => void
 }
 
@@ -190,6 +191,7 @@ export default function ProjectDashboard({
   folders,
   onSelectNote,
   onUpdateProject,
+  onCreateNote,
   onClose,
 }: ProjectDashboardProps) {
   // ── State ───────────────────────────────────────────────────────────────
@@ -448,14 +450,26 @@ export default function ProjectDashboard({
           />
 
           <div className="relative px-5 pb-6 pt-4 sm:px-7 sm:pb-7 sm:pt-5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="glass-btn-ghost mb-4 w-auto gap-1.5 px-2.5 text-[11px]"
-            >
-              <ArrowLeft size={13} />
-              Back to notes
-            </button>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="glass-btn-ghost w-auto gap-1.5 px-2.5 text-[11px]"
+              >
+                <ArrowLeft size={13} />
+                Back
+              </button>
+              {onCreateNote ? (
+                <button
+                  type="button"
+                  onClick={onCreateNote}
+                  className="glass-btn-primary w-auto gap-1.5 px-3 text-[11px]"
+                >
+                  <Plus size={13} />
+                  New note here
+                </button>
+              ) : null}
+            </div>
 
             <div className="flex items-start gap-4 sm:gap-5">
               <div

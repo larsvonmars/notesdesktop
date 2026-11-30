@@ -47,7 +47,7 @@ export default function ChatSidebar({
     <aside
       aria-label="Chat history"
       className={cn(
-        'glass-subtle relative flex h-full shrink-0 flex-col overflow-hidden border-l border-[var(--border)] transition-[width] duration-300 ease-out',
+        'glass-subtle relative flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--border)] transition-[width] duration-300 ease-out',
         collapsed ? 'w-[68px]' : 'w-[280px]',
         className
       )}
@@ -246,7 +246,7 @@ export function ChatSidebarDrawer({
   if (!open) return null
 
   const drawer = (
-    <div className="fixed inset-0 z-50 xl:hidden">
+    <div className="fixed inset-0 z-50 lg:hidden">
       <button
         type="button"
         aria-label="Close chat history"
@@ -263,7 +263,7 @@ export function ChatSidebarDrawer({
           paddingTop: 'max(var(--sat), 0.5rem)',
           paddingBottom: 'max(var(--sab), 0.5rem)',
         }}
-        className="glass-strong animate-rise-in absolute inset-y-0 right-0 flex w-[min(85vw,300px)] flex-col overflow-hidden border-l border-[var(--border)] shadow-glass-lg outline-none"
+        className="glass-strong motion-safe:animate-slide-in-left absolute inset-y-0 left-0 flex w-[min(85vw,300px)] flex-col overflow-hidden border-r border-[var(--border)] shadow-glass-lg outline-none"
       >
         <ChatSidebarContent {...contentProps} onClose={onClose} collapsed={false} />
       </div>

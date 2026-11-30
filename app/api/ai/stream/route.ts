@@ -110,6 +110,10 @@ export async function POST(req: Request) {
       )
     }
 
+    // Ask DeepSeek for the final usage chunk so the client can show token and
+    // context-cache statistics for every turn.
+    validation.payload.stream_options = { include_usage: true }
+
     const upstreamBody = JSON.stringify(validation.payload)
     if (upstreamBody.length > getAIProxyMaxBodyBytes()) {
       return NextResponse.json(

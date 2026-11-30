@@ -1,5 +1,5 @@
 import { downloadFile } from '@/lib/file-storage'
-import { AI_MODEL } from '@/lib/ai-model'
+import { AI_MODEL, AI_UTILITY_REASONING_EFFORT } from '@/lib/ai-model'
 import { requestChatCompletion } from './transport'
 
 const MAX_OCR_PAGES = 6
@@ -80,14 +80,15 @@ async function ocrPages(
     },
     ...pages.map((page) => ({
       type: 'image_url',
-      image_url: { url: page.dataUrl },
+      image_url: { url: page.dataUrl, detail: 'high' },
     })),
   ]
 
   const result = await requestChatCompletion(
     {
       model: AI_MODEL,
-      max_tokens: 8192,
+      reasoning_effort: AI_UTILITY_REASONING_EFFORT,
+      max_tokens: 16_384,
       messages: [
         {
           role: 'system',

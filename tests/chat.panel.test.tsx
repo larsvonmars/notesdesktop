@@ -189,3 +189,40 @@ describe('ChatPanel', () => {
     expect(html).not.toContain('Stop using this note as context')
   })
 })
+
+describe('ChatPanel rich answer metadata', () => {
+  it('renders web sources, token usage and a truncation warning', () => {
+    const messages: ChatMessage[] = [
+      { id: 'u1', role: 'user', content: 'What is new?', createdAt: new Date().toISOString() },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: 'Here is the summary.',
+        createdAt: new Date().toISOString(),
+        finishReason: 'length',
+        usage: {
+          promptTokens: 1200,
+          completionTokens: 80,
+          totalTokens: 1280,
+          cachedTokens: 900,
+        },
+        sources: [
+          {
+            url: 'https://example.com/news',
+            title: 'DeepSeek release notes',
+            siteName: 'Example',
+          },
+        ],
+      },
+    ]
+
+    const html = renderToStaticMarkup(<ChatPanel {...baseProps} messages={messages} />)
+
+    expect(html).toContain('Sources')
+    expect(html).toContain('DeepSeek release notes')
+    expect(html).toContain('example.com')
+    expect(html).toContain('href="https://example.com/news"')
+    expect(html).toContain('1.2k in · 80 out · 75% cached')
+    expect(html).toContain('reached the output limit')
+  })
+})

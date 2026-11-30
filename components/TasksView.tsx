@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
-  CalendarPlus,
   Clock3,
   Columns3,
   List,
@@ -153,6 +152,16 @@ export interface TasksViewProps {
   onOpenProject: (projectId: string) => void
   /** Optional deep-link target (e.g. from the command palette). */
   initialSection?: PlannerSection
+  /** One-shot commands from the shared top bar. */
+  sectionRequest?: PlannerSection | null
+  onSectionRequestConsumed?: () => void
+  newTaskSignal?: number
+  newEventSignal?: number
+  /** Open the section drawer from the shared top bar (compact layouts). */
+  openNavSignal?: number
+  onOpenNavSignalConsumed?: () => void
+  onNewTaskSignalConsumed?: () => void
+  onNewEventSignalConsumed?: () => void
   /** Open the task detail panel for this task (e.g. from a Chat tool result). */
   focusTaskId?: string | null
   onFocusTaskConsumed?: () => void
@@ -170,6 +179,14 @@ export default function TasksView({
   onSelectNote,
   onOpenProject,
   initialSection,
+  sectionRequest = null,
+  onSectionRequestConsumed,
+  newTaskSignal = 0,
+  newEventSignal = 0,
+  openNavSignal = 0,
+  onOpenNavSignalConsumed,
+  onNewTaskSignalConsumed,
+  onNewEventSignalConsumed,
   focusTaskId,
   onFocusTaskConsumed,
   focusEventId,
@@ -798,6 +815,53 @@ export default function TasksView({
     setEventModalOpen(true)
   }, [])
 
+  // External section navigation (command palette, breadcrumbs). Consume the
+  // request immediately so the same section can be requested again later.
+  useEffect(() => {
+    if (!sectionRequest) return
+    setSection(sectionRequest)
+    onSectionRequestConsumed?.()
+  }, [onSectionRequestConsumed, sectionRequest])
+
+  // Compact top bar "Sections": open the same drawer the in-page button uses.
+  const consumedNavSignalRef = useRef(0)
+  useEffect(() => {
+    if (!openNavSignal) {
+      consumedNavSignalRef.current = 0
+      return
+    }
+    if (openNavSignal === consumedNavSignalRef.current) return
+    consumedNavSignalRef.current = openNavSignal
+    onOpenNavSignalConsumed?.()
+    setMobileNavOpen(true)
+  }, [onOpenNavSignalConsumed, openNavSignal])
+
+  // Top-bar "New task" / "New event": open the form and acknowledge the
+  // one-shot signal so remounting the view later does not reopen it.
+  const consumedTaskSignalRef = useRef(0)
+  useEffect(() => {
+    if (!newTaskSignal) {
+      consumedTaskSignalRef.current = 0
+      return
+    }
+    if (newTaskSignal === consumedTaskSignalRef.current) return
+    consumedTaskSignalRef.current = newTaskSignal
+    onNewTaskSignalConsumed?.()
+    openNewTask(section === 'calendar' ? calendarFocusDate ?? undefined : undefined)
+  }, [calendarFocusDate, newTaskSignal, onNewTaskSignalConsumed, openNewTask, section])
+
+  const consumedEventSignalRef = useRef(0)
+  useEffect(() => {
+    if (!newEventSignal) {
+      consumedEventSignalRef.current = 0
+      return
+    }
+    if (newEventSignal === consumedEventSignalRef.current) return
+    consumedEventSignalRef.current = newEventSignal
+    onNewEventSignalConsumed?.()
+    openNewEvent(section === 'calendar' ? calendarFocusDate ?? undefined : undefined)
+  }, [calendarFocusDate, newEventSignal, onNewEventSignalConsumed, openNewEvent, section])
+
   const openTimetableEntry = useCallback((day?: number, startHour?: number) => {
     const date = new Date()
     if (typeof day === 'number') {
@@ -1017,6 +1081,17 @@ export default function TasksView({
 
   return (
     <div className="planner-shell flex h-full min-h-0">
+      <PlannerSidebar
+        className="hidden lg:flex"
+        activeSection={section}
+        counts={sidebarCounts}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={toggleSidebar}
+        onSelect={setSection}
+        onNewTask={() => openNewTask()}
+        onNewEvent={() => openNewEvent()}
+      />
+
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12">
         <header className="animate-rise-in">
@@ -1036,40 +1111,18 @@ export default function TasksView({
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {/* Primary creation actions live in the shared top bar; the
+                  mobile section switcher stays here so it is always at hand. */}
               <Button
                 type="button"
                 variant="secondary"
                 size="md"
                 icon={Menu}
-                className="h-11 sm:h-9 xl:hidden"
+                className="h-11 sm:h-9 lg:hidden"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open planner navigation"
                 title="Sections"
               />
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                icon={CalendarPlus}
-                className="h-11 sm:h-9"
-                onClick={() =>
-                  openNewEvent(section === 'calendar' ? calendarFocusDate ?? undefined : undefined)
-                }
-              >
-                New event
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                icon={Plus}
-                className="h-11 sm:h-9"
-                onClick={() =>
-                  openNewTask(section === 'calendar' ? calendarFocusDate ?? undefined : undefined)
-                }
-              >
-                New task
-              </Button>
             </div>
           </div>
 
@@ -1343,17 +1396,6 @@ export default function TasksView({
         )}
         </div>
       </div>
-
-      <PlannerSidebar
-        className="hidden xl:flex"
-        activeSection={section}
-        counts={sidebarCounts}
-        collapsed={sidebarCollapsed}
-        onToggleCollapsed={toggleSidebar}
-        onSelect={setSection}
-        onNewTask={() => openNewTask()}
-        onNewEvent={() => openNewEvent()}
-      />
 
       <PlannerSidebarDrawer
         open={mobileNavOpen}

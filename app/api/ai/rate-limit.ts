@@ -6,11 +6,11 @@ type RateLimitState = {
 const buckets = new Map<string, RateLimitState>()
 
 function getLimitConfig() {
-  const requests = Number(process.env.AI_RATE_LIMIT_REQUESTS || '40')
+  const requests = Number(process.env.AI_RATE_LIMIT_REQUESTS || '120')
   const windowMs = Number(process.env.AI_RATE_LIMIT_WINDOW_MS || '60000')
 
   return {
-    requests: Number.isFinite(requests) && requests > 0 ? requests : 40,
+    requests: Number.isFinite(requests) && requests > 0 ? requests : 120,
     windowMs: Number.isFinite(windowMs) && windowMs > 0 ? windowMs : 60000,
   }
 }

@@ -5,8 +5,13 @@ import { useState, useEffect } from 'react'
 const MOBILE_BREAKPOINT = 768
 
 /**
- * Detects whether the app is running on a mobile device.
- * Combines viewport width detection with user-agent / Tauri platform hints.
+ * Detects a phone-sized viewport.
+ *
+ * This is intentionally *width-only*. Touch capability must not decide the
+ * layout: an iPad or a touch-screen laptop is wide enough for the rail and the
+ * library, and treating it as "mobile" used to hide every navigation control
+ * (the rail was JS-hidden while the hamburger and tab bar were CSS-hidden at
+ * ≥768px). Use {@link useTouchMode} when you need finger-sized targets.
  */
 export function useIsMobile(): boolean {
   // Initialize from the viewport so the first client paint already matches the
@@ -17,12 +22,7 @@ export function useIsMobile(): boolean {
 
   useEffect(() => {
     const check = () => {
-      const byWidth = window.innerWidth < MOBILE_BREAKPOINT
-      // Also check for touch-primary device as a secondary signal
-      const byTouch =
-        'ontouchstart' in window &&
-        window.matchMedia('(pointer: coarse)').matches
-      setIsMobile(byWidth || byTouch)
+      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
     }
 
     check()

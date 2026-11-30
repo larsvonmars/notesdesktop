@@ -322,11 +322,15 @@ interface NoteEditorWithPanelProps extends NoteEditorProps {
   onOpenProjectsView?: () => void
   /** Open a task linked to this note in the planner. */
   onOpenTask?: (taskId: string) => void
+  /** Reports whether the right-hand details inspector is visible. */
+  onDetailsOpenChange?: (open: boolean) => void
 }
 
 export interface NoteEditorHandle {
   /** Persist any debounced edits immediately (used before switching notes). */
   flushPendingSave: () => Promise<void>
+  /** Toggle the right-hand details inspector (desktop) or its sheet (compact). */
+  toggleDetails: () => void
 }
 
 const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(function NoteEditor({
@@ -358,6 +362,7 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   onOpenTask,
   onAskAI,
   onDirtyChange,
+  onDetailsOpenChange,
   registerHandle,
   contentRevision = 0,
 }, ref) {
@@ -473,6 +478,15 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   const compactDetails = isCompact && !isMobile
   const [compactDetailsOpen, setCompactDetailsOpen] = useState(false)
   const [showMobileActions, setShowMobileActions] = useState(false)
+  const detailsVisible = compactDetails ? compactDetailsOpen : !rightSidebarCollapsed
+  const toggleDetailsHandle = useCallback(() => {
+    if (compactDetails) setCompactDetailsOpen((previous) => !previous)
+    else setRightSidebarCollapsed((previous) => !previous)
+  }, [compactDetails])
+
+  useEffect(() => {
+    onDetailsOpenChange?.(detailsVisible)
+  }, [detailsVisible, onDetailsOpenChange])
   const [projects, setProjects] = useState<Project[]>([])
   const rightSidebarOffset = compactDetails
     ? '0px'
@@ -2072,13 +2086,17 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
     await handleSaveRef.current?.({ isAuto: true })
   }, [])
 
-  useImperativeHandle(ref, () => ({ flushPendingSave }), [flushPendingSave])
+  useImperativeHandle(
+    ref,
+    () => ({ flushPendingSave, toggleDetails: toggleDetailsHandle }),
+    [flushPendingSave, toggleDetailsHandle],
+  )
 
   // `next/dynamic` drops refs, so expose the same API through a stable callback.
   useEffect(() => {
-    registerHandle?.({ flushPendingSave })
+    registerHandle?.({ flushPendingSave, toggleDetails: toggleDetailsHandle })
     return () => registerHandle?.(null)
-  }, [flushPendingSave, registerHandle])
+  }, [flushPendingSave, registerHandle, toggleDetailsHandle])
 
   // Switching views unmounts the editor while edits may still sit inside the
   // autosave debounce window. Flush them so the AI handover (or any view

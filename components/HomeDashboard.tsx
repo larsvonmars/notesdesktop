@@ -19,6 +19,7 @@ import {
   Inbox,
   Layers,
   ListTodo,
+  MessagesSquare,
   Network,
   PenTool,
   Plus,
@@ -117,6 +118,7 @@ export interface HomeDashboardProps {
   onOpenProject: (projectId: string) => void
   onCreateProject: () => void
   onOpenSearch: () => void
+  onOpenChat?: () => void
   onOpenTasks: () => void
   onOpenUnfiled: () => void
   /** Tasks in archived projects are hidden from Home just like notes/folders. */
@@ -291,6 +293,7 @@ export default function HomeDashboard({
   onOpenProject,
   onCreateProject,
   onOpenSearch,
+  onOpenChat,
   onOpenTasks,
   onOpenUnfiled,
   archivedProjectIds,
@@ -720,6 +723,12 @@ export default function HomeDashboard({
             Search
             <kbd className="kbd">{formatModShortcut('K')}</kbd>
           </button>
+          {onOpenChat ? (
+            <button type="button" onClick={onOpenChat} className="glass-btn h-11 sm:h-9">
+              <MessagesSquare size={14} />
+              Chat
+            </button>
+          ) : null}
           <button type="button" onClick={onOpenTasks} className="glass-btn h-11 sm:h-9">
             <ListTodo size={14} />
             Planner

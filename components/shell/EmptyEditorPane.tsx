@@ -13,6 +13,7 @@ export interface EmptyEditorPaneProps {
   recentNotes?: NoteSummary[]
   onSelectNote?: (note: NoteSummary) => void
   onOpenSearch?: () => void
+  onOpenChat?: () => void
   searchShortcut?: string
   /** Optional custom headline (defaults to the gradient hero copy). */
   title?: string
@@ -31,6 +32,7 @@ export default function EmptyEditorPane({
   recentNotes,
   onSelectNote,
   onOpenSearch,
+  onOpenChat,
   searchShortcut,
   title,
   description,
@@ -149,6 +151,16 @@ export default function EmptyEditorPane({
             <span className="kbd">{modSlash}</span>
             Toggle library
           </span>
+          {onOpenChat ? (
+            <button
+              type="button"
+              onClick={onOpenChat}
+              className="focus-ring inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 font-medium text-accent transition-opacity hover:opacity-80"
+            >
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              Ask MindViz
+            </button>
+          ) : null}
         </div>
 
         {recent.length > 0 ? (
@@ -158,7 +170,7 @@ export default function EmptyEditorPane({
                 id="empty-editor-recent"
                 className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted"
               >
-                Recently opened
+                Recently updated
               </h2>
               {onOpenSearch ? (
                 <button

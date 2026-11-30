@@ -102,3 +102,30 @@ export function saveNoteListPreferences(preferences: NoteListPreferences): void 
     // ignore
   }
 }
+
+/**
+ * Library pane visibility (device-local). `null` means "no explicit choice":
+ * the shell then derives the default from the viewport width.
+ */
+export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'notesdesktop:sidebar-collapsed'
+
+export function readSidebarCollapsedPreference(): boolean | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)
+    if (raw === '1') return true
+    if (raw === '0') return false
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function saveSidebarCollapsedPreference(collapsed: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0')
+  } catch {
+    // ignore
+  }
+}

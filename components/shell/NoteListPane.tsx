@@ -7,6 +7,7 @@ import {
   Check,
   Clock3,
   FileText,
+  LayoutDashboard,
   Plus,
   Rows2,
   Rows3,
@@ -47,6 +48,10 @@ export interface NoteListPaneProps {
   onDensityChange?: (density: NoteListDensity) => void
   onSelectNote: (note: NoteSummary) => void
   onNewNote?: () => void
+  /** When the scope is a project, opens its dashboard. */
+  onOpenProjectOverview?: () => void
+  /** Scope-specific empty-state copy (e.g. "This folder is empty"). */
+  emptyHint?: string
   /** Mobile only: closes the list and returns to the editor. */
   onClose?: () => void
   className?: string
@@ -83,6 +88,8 @@ export default function NoteListPane({
   onDensityChange,
   onSelectNote,
   onNewNote,
+  onOpenProjectOverview,
+  emptyHint,
   onClose,
   className = '',
 }: NoteListPaneProps) {
@@ -194,6 +201,17 @@ export default function NoteListPane({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {onOpenProjectOverview ? (
+            <button
+              type="button"
+              onClick={onOpenProjectOverview}
+              className="glass-btn-ghost focus-ring h-8 w-8"
+              aria-label="Open project overview"
+              title="Project overview"
+            >
+              <LayoutDashboard className="h-[15px] w-[15px]" aria-hidden="true" />
+            </button>
+          ) : null}
           {onNewNote ? (
             <button
               type="button"
@@ -318,10 +336,10 @@ export default function NoteListPane({
             </span>
           </div>
           <p className="mt-4 font-display text-[15px] font-semibold text-foreground">
-            No notes yet
+            No notes here yet
           </p>
           <p className="mt-1 max-w-[230px] text-xs leading-5 text-muted">
-            Notes you create in this view will appear here, newest first.
+            {emptyHint ?? 'Notes you create in this scope will appear here, newest first.'}
           </p>
           {onNewNote ? (
             <button

@@ -12,9 +12,11 @@ import {
   Cpu,
   FileText,
   History,
+  Link2,
   MessageSquare,
   Plus,
   Sparkles,
+  TriangleAlert,
   Wrench,
   X,
 } from 'lucide-react'
@@ -105,6 +107,39 @@ function formatTime(iso: string): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+function formatTokens(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0'
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+  if (value >= 10_000) return `${Math.round(value / 1000)}k`
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}k`
+  return String(Math.round(value))
+}
+
+function usageLabel(usage: NonNullable<ChatMessage['usage']>): string {
+  const parts = [`${formatTokens(usage.promptTokens)} in`, `${formatTokens(usage.completionTokens)} out`]
+  if (usage.cachedTokens > 0 && usage.promptTokens > 0) {
+    parts.push(`${Math.round((usage.cachedTokens / usage.promptTokens) * 100)}% cached`)
+  }
+  return parts.join(' · ')
+}
+
+function safeExternalUrl(value: string): string | null {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
+function sourceHostname(value: string): string {
+  try {
+    return new URL(value).hostname.replace(/^www\./, '')
+  } catch {
+    return value
+  }
+}
+
 interface BubbleProps {
   message: ChatMessage
   isStreaming: boolean
@@ -127,6 +162,7 @@ function MessageBubble({
   const time = formatTime(message.createdAt)
   const toolCalls = message.toolCalls ?? []
   const attachments = message.attachments ?? []
+  const sources = message.sources ?? []
 
   if (message.role === 'user') {
     return (
@@ -233,6 +269,57 @@ function MessageBubble({
           )
         )}
 
+        {(message.content || toolCalls.length > 0) &&
+          (message.finishReason === 'length' || message.finishReason === 'max_steps') &&
+          !isStreaming && (
+            <p className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-warning/25 bg-warning-light px-2.5 py-1.5 text-[11px] text-warning">
+              <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {message.finishReason === 'max_steps'
+                ? 'The agent reached its tool-step limit. Ask it to continue if the task is unfinished.'
+                : 'The answer reached the output limit. Ask me to continue if it was cut off.'}
+            </p>
+          )}
+
+        {sources.length > 0 && !isStreaming && (
+          <section
+            className="mt-2 rounded-xl border border-border bg-surface/60 px-3 py-2"
+            aria-label="Web sources"
+          >
+            <h3 className="mb-1.5 flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted">
+              <Link2 className="h-3 w-3" aria-hidden="true" />
+              Sources
+            </h3>
+            <ul className="space-y-1">
+              {sources.slice(0, 8).map((source) => {
+                const href = safeExternalUrl(source.url)
+                const label = source.title?.trim() || sourceHostname(source.url)
+                if (!href) {
+                  return (
+                    <li key={source.url} className="truncate text-[11px] text-muted">
+                      {label}
+                    </li>
+                  )
+                }
+                return (
+                  <li key={source.url} className="min-w-0">
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group/source flex min-w-0 items-baseline gap-1.5 text-[11.5px] text-foreground hover:text-accent"
+                    >
+                      <span className="truncate">{label}</span>
+                      <span className="shrink-0 text-[10px] text-muted group-hover/source:text-accent/70">
+                        {sourceHostname(source.url)}
+                      </span>
+                    </a>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+
         {message.error && (
           <div className="mt-2 flex items-start gap-2.5 rounded-xl border border-danger/25 bg-danger-light px-3 py-2.5" role="alert">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
@@ -246,6 +333,14 @@ function MessageBubble({
         {isLastInGroup && (
           <div className="mt-1 flex items-center gap-2">
             {time && <span className="text-[10px] tabular-nums text-muted">{time}</span>}
+            {message.usage && !isStreaming && (
+              <span
+                className="text-[10px] tabular-nums text-muted"
+                title={`${message.usage.promptTokens.toLocaleString()} prompt tokens (${message.usage.cachedTokens.toLocaleString()} cached) · ${message.usage.completionTokens.toLocaleString()} completion tokens${message.usage.reasoningTokens ? ` (${message.usage.reasoningTokens.toLocaleString()} reasoning)` : ''}`}
+              >
+                {usageLabel(message.usage)}
+              </span>
+            )}
             {message.content && !isStreaming && (
               <button
                 type="button"
@@ -365,7 +460,7 @@ export default function ChatPanel({
             <button
               type="button"
               onClick={onOpenHistory}
-              className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground xl:hidden"
+              className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground lg:hidden"
               aria-label="Show chat history"
               title="Show chat history"
             >
@@ -458,8 +553,8 @@ export default function ChatPanel({
             </h2>
             <p className="mx-auto mb-7 mt-1.5 max-w-[42ch] text-[13px] leading-relaxed text-muted">
               {agentMode
-                ? 'I plan, delegate to sub-agents and act across your notes, folders, projects and tasks.'
-                : 'Ask about your notes, folders, projects or tasks — I will look things up and take action for you.'}
+                ? 'I plan, delegate to sub-agents and act across your notes, folders, projects and tasks — with live web research when needed.'
+                : 'Ask about your notes, folders, projects or tasks, or research the web — I will look things up and take action for you.'}
             </p>
             <div className="flex max-w-xl flex-wrap justify-center gap-2">
               {starters.map((starter, index) => (

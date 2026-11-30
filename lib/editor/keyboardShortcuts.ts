@@ -194,7 +194,7 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   },
   {
     keys: ['⌘N', 'Ctrl+N'],
-    description: 'New note (new deck in Learn)',
+    description: 'New in the current view (note, deck, task, chat or upload)',
     category: 'navigation'
   },
   {
@@ -209,12 +209,12 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   },
   {
     keys: ['⌘3', 'Ctrl+3'],
-    description: 'Go to Tasks',
+    description: 'Go to Planner',
     category: 'navigation'
   },
   {
     keys: ['⌘4', 'Ctrl+4'],
-    description: 'Go to Files',
+    description: 'Go to Learn',
     category: 'navigation'
   },
   {
@@ -224,7 +224,7 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   },
   {
     keys: ['⌘6', 'Ctrl+6'],
-    description: 'Go to Learn',
+    description: 'Go to Files',
     category: 'navigation'
   },
   {
@@ -245,6 +245,11 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   {
     keys: ['⌘\\', 'Ctrl+\\'],
     description: 'Show or hide the library sidebar',
+    category: 'navigation'
+  },
+  {
+    keys: ['⇧⌘D', 'Ctrl+Shift+D'],
+    description: 'Show or hide the details inspector',
     category: 'navigation'
   },
   // Editor navigation shortcuts

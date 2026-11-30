@@ -71,6 +71,21 @@ export interface ChatToolDefinition {
   }
 }
 
+/**
+ * DeepSeek server-side web tools. The model executes these on DeepSeek's
+ * infrastructure: no local handler is needed, and the response carries
+ * `server_tool_calls`, citations and source metadata. They are declared bare
+ * (only `type`), as the API expects.
+ */
+export type ChatServerToolDefinition =
+  | { type: 'deepseek_web_search' }
+  | { type: 'deepseek_read_url' }
+
+export const SERVER_WEB_TOOL_DEFINITIONS: ChatServerToolDefinition[] = [
+  { type: 'deepseek_web_search' },
+  { type: 'deepseek_read_url' },
+]
+
 export interface ChatToolContext {
   userId: string
   signal?: AbortSignal
@@ -606,12 +621,23 @@ const readNote: ChatToolSpec = {
     function: {
       name: 'read_note',
       description:
-        'Read the full plain-text content of one note. Pass either the note id (preferred) or its title.',
+        'Read the plain-text content of one note. Pass either the note id (preferred) or its title. Long notes can be read in chunks with offset and maxChars.',
       parameters: {
         type: 'object',
         properties: {
           noteId: { type: 'string', description: 'Note id from list_notes or search_notes' },
           noteTitle: { type: 'string', description: 'Note title, used when no id is known' },
+          offset: {
+            type: 'number',
+            minimum: 0,
+            description: 'Character offset to start reading from (default 0)',
+          },
+          maxChars: {
+            type: 'number',
+            minimum: 1000,
+            maximum: 60000,
+            description: 'Maximum characters to return (default 24000, maximum 60000)',
+          },
         },
         required: [],
       },
@@ -624,13 +650,22 @@ const readNote: ChatToolSpec = {
     const note = await getNote(noteId)
     if (!note) return `Error: no note with id ${noteId}.`
 
-    const text = extractNoteText(note)
+    const fullText = extractNoteText(note)
+    const offset = num(args.offset, 0, 0, fullText.length)
+    const maxChars = num(args.maxChars, 24_000, 1000, 60_000)
+    const body = fullText.slice(offset, offset + maxChars)
+    const rangeEnd = offset + body.length
+    const rangeNote =
+      offset > 0 || rangeEnd < fullText.length
+        ? `\n\n[Showing characters ${offset + 1}–${rangeEnd} of ${fullText.length}. Call read_note with offset ${rangeEnd} to continue.]`
+        : ''
+
     return [
       `# ${note.title || 'Untitled'}`,
       `type: ${note.note_type} · updated: ${formatDate(note.updated_at)}`,
       '',
-      truncate(text || '(empty note)', 12000),
-    ].join('\n')
+      body || '(empty note)',
+    ].join('\n') + rangeNote
   },
 }
 
@@ -685,7 +720,7 @@ const readPdfNoteTool: ChatToolSpec = {
         ? `Scanned pages not OCRed in this request: ${result.skippedOcrPages.join(', ')}. Call read_pdf_note with page numbers to read them.`
         : '',
       '',
-      truncate(result.text || '(No selectable text or OCR text was found.)', 10_000),
+      truncate(result.text || '(No selectable text or OCR text was found.)', 20_000),
     ]
       .filter((line) => line !== '')
       .join('\n')
@@ -698,12 +733,16 @@ const searchWebTool: ChatToolSpec = {
     function: {
       name: 'search_web',
       description:
-        'Search the live web using DeepSeek Search. Use for current facts and external research. Returns source URLs and summaries; use fetch_web_page to read a result in full.',
+        'Search the live web using the DeepSeek Search API. Use it for current facts and external research. Returns source URLs and summaries; use fetch_web_page (or needContent) to read a result in full. For open-ended research, prefer the built-in deepseek_web_search tool.',
       parameters: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'A focused web search query (1–128 characters)' },
-          count: { type: 'number', minimum: 1, maximum: 10, description: 'Number of results to return (default 5)' },
+          count: { type: 'number', minimum: 1, maximum: 20, description: 'Number of results to return (default 6)' },
+          needContent: {
+            type: 'boolean',
+            description: 'Include extracted page content for each result (default false)',
+          },
           originalQuestion: { type: 'string', description: "The user's original question, for search relevance" },
         },
         required: ['query'],
@@ -713,7 +752,12 @@ const searchWebTool: ChatToolSpec = {
   execute: async (args) => {
     const query = str(args.query)
     if (!query || [...query].length > 128) return 'Error: query must contain 1–128 characters.'
-    return searchWeb(query, num(args.count, 5, 1, 10), str(args.originalQuestion) || undefined)
+    return searchWeb(
+      query,
+      num(args.count, 6, 1, 20),
+      str(args.originalQuestion) || undefined,
+      args.needContent === true,
+    )
   },
 }
 
@@ -770,7 +814,7 @@ const createNoteTool: ChatToolSpec = {
       },
     },
   },
-  execute: async (args, ctx) => {
+  execute: async (args) => {
     const content = str(args.content)
     if (!content) return 'Error: content is required.'
 
@@ -808,7 +852,7 @@ const createNoteTool: ChatToolSpec = {
       note_type: 'rich-text',
     })
 
-    return `Created note "${note.title}" [id: ${note.id}] for user ${ctx.userId}.`
+    return `Created note "${note.title}" [id: ${note.id}].`
   },
 }
 

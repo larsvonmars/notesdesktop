@@ -58,3 +58,94 @@ describe('chat transport (proxy)', () => {
     await expect(requestChatCompletion({ messages: [] })).rejects.toThrow('Rate limit exceeded.')
   })
 })
+
+describe('chat transport rich response metadata', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('collects title, usage, citations and server web-tool calls', async () => {
+    const chunks = [
+      'data: {"choices":[{"delta":{"reasoning_content":"Searching."},"finish_reason":null}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"Answer."}}]}\n\n',
+      `data: ${JSON.stringify({
+        choices: [
+          {
+            delta: {
+              server_tool_calls: [
+                {
+                  index: 0,
+                  reasoning_content: 'Need current data.',
+                  calls: [
+                    {
+                      index: 0,
+                      id: 'srvtoolu_1',
+                      type: 'deepseek_web_search',
+                      kind: 'deep_search',
+                      action: { type: 'search', queries: ['deepseek v4'] },
+                      status: 'completed',
+                      sources: [
+                        {
+                          type: 'url',
+                          url: 'https://example.com/a',
+                          title: 'Example A',
+                          site_name: 'Example',
+                          snippet: 'Snippet',
+                          published_at: '2026-11-01',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+              annotations: [
+                {
+                  type: 'url_citation',
+                  url_citation: { url: 'https://example.com/a', title: 'Example A' },
+                },
+                {
+                  type: 'url_citation',
+                  url_citation: { url: 'https://example.com/b', title: 'Example B' },
+                },
+              ],
+              title: 'Research chat',
+            },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: {
+          prompt_tokens: 1200,
+          completion_tokens: 80,
+          total_tokens: 1280,
+          prompt_cache_hit_tokens: 900,
+          completion_tokens_details: { reasoning_tokens: 40 },
+        },
+      })}\n\n`,
+      'data: [DONE]',
+    ]
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(sseResponse(chunks))
+
+    const result = await requestChatCompletion({ messages: [] })
+
+    expect(result.title).toBe('Research chat')
+    expect(result.finishReason).toBe('stop')
+    expect(result.usage).toMatchObject({
+      promptTokens: 1200,
+      completionTokens: 80,
+      totalTokens: 1280,
+      cachedTokens: 900,
+      reasoningTokens: 40,
+    })
+    expect(result.serverToolCalls).toHaveLength(1)
+    expect(result.serverToolCalls[0].calls[0]).toMatchObject({
+      type: 'deepseek_web_search',
+      kind: 'deep_search',
+      status: 'completed',
+    })
+    expect(result.sources.map((source) => source.url)).toEqual([
+      'https://example.com/a',
+      'https://example.com/b',
+    ])
+  })
+})

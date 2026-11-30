@@ -61,6 +61,18 @@ export interface NoteListProjectRef {
   name: string
 }
 
+/** A compact action rendered directly in the top bar (e.g. New event). */
+export interface TopBarAction {
+  id: string
+  label: string
+  icon?: LucideIcon
+  onClick: () => void
+  /** Platform-formatted hint shown in tooltip/aria-label. */
+  shortcut?: string
+  /** Toggle-style action; renders aria-pressed. */
+  pressed?: boolean
+}
+
 /** A single action in the top bar overflow menu. */
 export interface TopBarMenuItem {
   id: string
