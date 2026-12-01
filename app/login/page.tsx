@@ -1,20 +1,44 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
+import { getSafeRedirectPath } from '@/lib/oauth/consent'
 import AuthShell from '@/components/auth/AuthShell'
 import GoogleButton from '@/components/auth/GoogleButton'
 import PasswordField from '@/components/auth/PasswordField'
 import { AlertCircle, ArrowRight, Loader2, Mail } from 'lucide-react'
 
-export default function Login() {
+const LOGIN_SHELL_PROPS = {
+  kicker: 'Welcome back',
+  title: 'Sign in to your workspace',
+  description: 'Continue where you left off. Your notes, maps, and projects are waiting.',
+  asideTitle: 'Pick up the thread where you left it.',
+  asideText:
+    'Everything you wrote, mapped, and planned is still in one place — with the same structure you left behind.',
+  asidePoints: [
+    'Notes and mind maps together',
+    'Projects, folders, and linked notes',
+    'Private unless you publish',
+  ],
+}
+
+function LoginForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const router = useRouter()
+  const searchParams = useSearchParams()
+
+  // The OAuth consent screen sends unauthenticated users here with the full
+  // authorization path. Only same-origin paths are accepted.
+  const redirectPath = getSafeRedirectPath(searchParams.get('redirect'))
+  const signUpHref =
+    redirectPath === '/dashboard'
+      ? '/signup'
+      : `/signup?redirect=${encodeURIComponent(redirectPath)}`
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -25,7 +49,7 @@ export default function Login() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) throw error
-      router.push('/dashboard')
+      router.replace(redirectPath)
     } catch (error: any) {
       setError(error.message)
     } finally {
@@ -41,7 +65,7 @@ export default function Login() {
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/dashboard` },
+        options: { redirectTo: `${window.location.origin}${redirectPath}` },
       })
       if (error) throw error
     } catch (error: any) {
@@ -51,14 +75,7 @@ export default function Login() {
   }
 
   return (
-    <AuthShell
-      kicker="Welcome back"
-      title="Sign in to your workspace"
-      description="Continue where you left off. Your notes, maps, and projects are waiting."
-      asideTitle="Pick up the thread where you left it."
-      asideText="Everything you wrote, mapped, and planned is still in one place — with the same structure you left behind."
-      asidePoints={['Notes and mind maps together', 'Projects, folders, and linked notes', 'Private unless you publish']}
-    >
+    <AuthShell {...LOGIN_SHELL_PROPS}>
       {error && (
         <div
           role="alert"
@@ -132,12 +149,35 @@ export default function Login() {
       <p className="mt-6 text-center text-sm text-muted">
         Don&lsquo;t have an account?{' '}
         <Link
-          href="/signup"
+          href={signUpHref}
           className="focus-ring rounded-sm font-medium text-accent underline-offset-4 hover:underline"
         >
           Create one
         </Link>
       </p>
     </AuthShell>
+  )
+}
+
+function LoginFallback() {
+  return (
+    <AuthShell {...LOGIN_SHELL_PROPS}>
+      <div
+        className="mt-6 flex items-center justify-center gap-2 py-10 text-sm text-muted"
+        role="status"
+        aria-live="polite"
+      >
+        <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden />
+        Loading sign-in…
+      </div>
+    </AuthShell>
+  )
+}
+
+export default function Login() {
+  return (
+    <Suspense fallback={<LoginFallback />}>
+      <LoginForm />
+    </Suspense>
   )
 }

@@ -1,15 +1,30 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
+import { getSafeRedirectPath } from '@/lib/oauth/consent'
 import AuthShell from '@/components/auth/AuthShell'
 import GoogleButton from '@/components/auth/GoogleButton'
 import PasswordField from '@/components/auth/PasswordField'
 import { AlertCircle, ArrowRight, CheckCircle2, Loader2, Mail } from 'lucide-react'
 
-export default function SignUp() {
+const SIGNUP_SHELL_PROPS = {
+  kicker: 'Get started',
+  title: 'Create your workspace',
+  description: 'One home for notes, mind maps, and projects. Free to start.',
+  asideTitle: 'A place for the idea and the plan.',
+  asideText:
+    'Capture a thought, grow it into a map, and turn it into tasks without changing tools.',
+  asidePoints: [
+    'Six note types in one library',
+    'Search and chat across your notes',
+    'Your workspace stays private',
+  ],
+}
+
+function SignUpForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -18,6 +33,14 @@ export default function SignUp() {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const router = useRouter()
+  const searchParams = useSearchParams()
+
+  // Preserve an OAuth consent request across sign-up and email confirmation.
+  const redirectPath = getSafeRedirectPath(searchParams.get('redirect'))
+  const loginHref =
+    redirectPath === '/dashboard'
+      ? '/login'
+      : `/login?redirect=${encodeURIComponent(redirectPath)}`
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -33,11 +56,23 @@ export default function SignUp() {
 
     setLoading(true)
     try {
-      const { error } = await supabase.auth.signUp({ email, password })
+      // For an OAuth consent flow, send the confirmation link straight back to
+      // the pending authorization request when the project's redirect URLs
+      // allow it. Normal sign-ups keep the Site URL default.
+      const emailRedirectTo =
+        redirectPath === '/dashboard'
+          ? undefined
+          : `${window.location.origin}${redirectPath}`
+
+      const { error } = await supabase.auth.signUp({
+        email,
+        password,
+        ...(emailRedirectTo ? { options: { emailRedirectTo } } : {}),
+      })
       if (error) throw error
 
       setMessage(email)
-      setTimeout(() => router.push('/login'), 4000)
+      setTimeout(() => router.push(loginHref), 4000)
     } catch (error: any) {
       setError(error.message)
     } finally {
@@ -53,7 +88,7 @@ export default function SignUp() {
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/dashboard` },
+        options: { redirectTo: `${window.location.origin}${redirectPath}` },
       })
       if (error) throw error
     } catch (error: any) {
@@ -63,14 +98,7 @@ export default function SignUp() {
   }
 
   return (
-    <AuthShell
-      kicker="Get started"
-      title="Create your workspace"
-      description="One home for notes, mind maps, and projects. Free to start."
-      asideTitle="A place for the idea and the plan."
-      asideText="Capture a thought, grow it into a map, and turn it into tasks without changing tools."
-      asidePoints={['Six note types in one library', 'Search and chat across your notes', 'Your workspace stays private']}
-    >
+    <AuthShell {...SIGNUP_SHELL_PROPS}>
       {message ? (
         <div className="mt-6">
           <div
@@ -87,7 +115,7 @@ export default function SignUp() {
             Taking you to the sign-in page in a moment.
           </p>
           <Link
-            href="/login"
+            href={loginHref}
             className="focus-ring mt-4 inline-flex h-10 items-center justify-center rounded-md border border-border-strong bg-surface-solid px-4 text-sm font-medium transition-colors hover:bg-surface-hover"
           >
             Back to sign in
@@ -186,7 +214,7 @@ export default function SignUp() {
           <p className="mt-6 text-center text-sm text-muted">
             Already have an account?{' '}
             <Link
-              href="/login"
+              href={loginHref}
               className="focus-ring rounded-sm font-medium text-accent underline-offset-4 hover:underline"
             >
               Sign in
@@ -195,5 +223,28 @@ export default function SignUp() {
         </>
       )}
     </AuthShell>
+  )
+}
+
+function SignUpFallback() {
+  return (
+    <AuthShell {...SIGNUP_SHELL_PROPS}>
+      <div
+        className="mt-6 flex items-center justify-center gap-2 py-10 text-sm text-muted"
+        role="status"
+        aria-live="polite"
+      >
+        <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden />
+        Loading sign-up…
+      </div>
+    </AuthShell>
+  )
+}
+
+export default function SignUp() {
+  return (
+    <Suspense fallback={<SignUpFallback />}>
+      <SignUpForm />
+    </Suspense>
   )
 }

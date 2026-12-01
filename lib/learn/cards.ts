@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import type { LearnCardRow } from '@/lib/database.types'
 import { mapCard, requireUserId } from './db'
 import type { Card } from './types'
 import { notifyLearnDataChanged } from './events'
@@ -82,7 +83,7 @@ export async function updateCard(
     incorrectCount?: number
   }
 ): Promise<void> {
-  const payload: Record<string, unknown> = {}
+  const payload: Partial<LearnCardRow> = {}
   if (input.front !== undefined) payload.front = input.front
   if (input.back !== undefined) payload.back = input.back
   if (input.mastered !== undefined) payload.mastered = input.mastered

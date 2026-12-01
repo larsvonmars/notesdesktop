@@ -260,8 +260,8 @@ export async function listItems(folderPath: string = ''): Promise<StorageItem[]>
         path: itemRelativePath,
         size: (item.metadata as Record<string, any>)?.size ?? 0,
         type: mimeType,
-        created_at: item.created_at,
-        updated_at: item.updated_at ?? item.created_at,
+        created_at: item.created_at ?? undefined,
+        updated_at: item.updated_at ?? item.created_at ?? undefined,
       })
     }
   }

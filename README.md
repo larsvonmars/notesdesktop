@@ -53,6 +53,25 @@ An Alpine-themed desktop notes application built with Tauri, Next.js, and Supaba
    - Enable Email provider
    - Configure email templates (optional)
 
+6. **Enable OAuth apps (Supabase OAuth 2.1 server)**
+
+   The consent screen lives at `/oauth/consent` (`app/oauth/consent/page.tsx`).
+   To connect third-party apps:
+
+   - In the Supabase dashboard, open **Authentication → OAuth Server** and enable OAuth 2.1.
+   - Set the **Authorization Path** to `/oauth/consent`. Supabase combines it with your
+     configured **Site URL**, so the resulting page is `https://<your-site>/oauth/consent`.
+   - Add `https://<your-site>/oauth/consent` to **Authentication → URL Configuration →
+     Redirect URLs**. This lets social sign-in return users to a pending authorization
+     request (email confirmation uses the same URL when it is allow-listed).
+   - Register each third-party application under **Authentication → OAuth Apps** and
+     configure its exact redirect URI and client type.
+
+   The screen uses the Supabase JS OAuth server methods
+   (`getAuthorizationDetails`, `approveAuthorization`, `denyAuthorization`), so
+   `@supabase/supabase-js` must stay on a version that includes them (this project
+   pins `2.109.0`).
+
 ## Development
 
 Run the app in development mode:
