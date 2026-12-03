@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MindViz Notes",
+    "description": "Verbindet sich per OAuth 2.1 mit deinem MindViz-Notes-Supabase-Projekt und lässt den Agenten Notizen, Ordner, Aufgaben, Kalendereinträge und Lernsets lesen.",
+    "detail": "docs/DETAIL.md"
+  }
+}

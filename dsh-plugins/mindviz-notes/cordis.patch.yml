@@ -1,0 +1,3 @@
+- insert:
+    - id: mindviz-notes
+      name: '@local/dsh-mindviz-notes'

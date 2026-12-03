@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MindViz Notes",
+    "description": "Connects to your MindViz Notes Supabase project with OAuth 2.1 and lets the agent read notes, folders, tasks, calendar events and learning decks.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -16,6 +16,7 @@ import type {
 } from 'react'
 import DOMPurify from 'dompurify'
 import { SANITIZE_CONFIG } from '@/lib/editor/sanitizeConfig'
+import { readImagePayload, rehydrateImageBlocksForDisplay } from '@/lib/editor/imageBlock'
 import {
   ensureEditorHasContent,
   normalizePastedText,
@@ -228,6 +229,11 @@ interface RichTextEditorProps {
   /** Called when an image file is dropped into the editor. Falls back to onImagePaste when omitted. */
   onImageDrop?: (file: File) => Promise<{ src: string; alt: string } | null>
   /**
+   * Replace an existing image. The host opens its own (native) picker, uploads
+   * the file and returns the new image payload.
+   */
+  onImageReplace?: () => Promise<(Record<string, unknown> & { src: string; alt?: string }) | null>
+  /**
    * Sub-step pickers for the block inserter. Commands with a picker (note link,
    * data sheet table, …) open a second palette view with the host's rows
    * instead of leaving the editor immediately.
@@ -253,6 +259,7 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
       onCustomCommand,
       onImagePaste,
       onImageDrop,
+      onImageReplace,
       slashPickers,
       documentId,
     },
@@ -261,6 +268,8 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
     const customBlocksRef = useRef<CustomBlockDescriptor[] | undefined>(undefined)
       const editorRef = useRef<HTMLDivElement | null>(null)
     const historyManagerRef = useRef<HistoryManager | null>(null)
+    /** Upload placeholders that belong to in-flight image uploads. */
+    const activeImagePlaceholdersRef = useRef<Set<string>>(new Set())
     const debouncedCaptureRef = useRef<DebouncedCapture | null>(null)
     const lastSyncedValueRef = useRef<string>('')
     const pendingExternalValueRef = useRef<string | null>(null)
@@ -695,23 +704,34 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
 
         try {
           const html = desc.render(payload)
+          const editor = editorRef.current
+          // Track existing blocks so only the freshly inserted island receives
+          // the type/payload attributes. Previously this loop tagged *every*
+          // payload-less block in the note with the new image payload.
+          const existingBlocks = new Set<Element>(
+            editor ? Array.from(editor.querySelectorAll('[data-block]')) : []
+          )
           const ok = insertCustomBlockAtSelection(html, BLOCK_LEVEL_ISLAND_TYPES.has(type))
+
+          if (ok && editor) {
+            editor.querySelectorAll('[data-block]').forEach((block) => {
+              if (existingBlocks.has(block)) return
+              if (!block.getAttribute('data-block-type')) {
+                block.setAttribute('data-block-type', type)
+              }
+              if (payload !== undefined && !block.getAttribute('data-block-payload')) {
+                try {
+                  block.setAttribute('data-block-payload', encodeURIComponent(JSON.stringify(payload)))
+                } catch {
+                  // ignore serialization errors
+                }
+              }
+            })
+          }
+
           if (ok) {
             setTimeout(() => {
               if (!editorRef.current) return
-              const blocks = editorRef.current.querySelectorAll('[data-block]')
-              blocks.forEach((b) => {
-                if (!b.getAttribute('data-block-type')) {
-                  b.setAttribute('data-block-type', type)
-                }
-                if (payload !== undefined && !b.getAttribute('data-block-payload')) {
-                  try {
-                    b.setAttribute('data-block-payload', encodeURIComponent(JSON.stringify(payload)))
-                  } catch (e) {
-                    // ignore serialization errors
-                  }
-                }
-              })
 
               // Ensure there's a paragraph after block-level custom blocks for continued editing
               const selection = window.getSelection()
@@ -763,6 +783,16 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
     // and interactive buttons survive DOMPurify sanitisation.
     const rehydrateExistingBlocks = useCallback(() => {
       if (!editorRef.current) return
+
+      // Drop upload placeholders left behind by an interrupted image upload
+      // (e.g. the note was saved/closed while the upload was in flight), but
+      // never remove placeholders whose upload is still in progress.
+      editorRef.current.querySelectorAll('[data-block-type="image-placeholder"]').forEach((node) => {
+        const id = node.id
+        if (id && activeImagePlaceholdersRef.current.has(id)) return
+        node.remove()
+      })
+
       const descriptors = customBlocksRef.current || []
       const nodes = Array.from(editorRef.current.querySelectorAll('[data-block][data-block-type]'))
       nodes.forEach((node) => {
@@ -770,14 +800,19 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
         const desc = descriptors.find((d) => d.type === type)
         if (!desc) return
 
-        // 1. Recover the payload – prefer the encoded attribute, fall back to parse()
+        // 1. Recover the payload. Images merge stale payload attributes with
+        //    the (fresher) DOM attributes used by older releases.
         let payload: any
-        const encodedPayload = node.getAttribute('data-block-payload')
-        if (encodedPayload) {
-          try { payload = JSON.parse(decodeURIComponent(encodedPayload)) } catch { /* ignore */ }
-        }
-        if (payload === undefined && typeof desc.parse === 'function') {
-          try { payload = desc.parse(node as HTMLElement) } catch { /* ignore */ }
+        if (type === 'image') {
+          payload = readImagePayload(node as HTMLElement)
+        } else {
+          const encodedPayload = node.getAttribute('data-block-payload')
+          if (encodedPayload) {
+            try { payload = JSON.parse(decodeURIComponent(encodedPayload)) } catch { /* ignore */ }
+          }
+          if (payload === undefined && typeof desc.parse === 'function') {
+            try { payload = desc.parse(node as HTMLElement) } catch { /* ignore */ }
+          }
         }
 
         // 2. Re-render from payload to restore icons / buttons stripped by DOMPurify
@@ -2426,7 +2461,18 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
       ref,
       () => ({
         focus: () => editorRef.current?.focus(),
-        getHTML: () => sanitize(editorRef.current?.innerHTML ?? ''),
+        getHTML: () => {
+          const sanitized = sanitize(editorRef.current?.innerHTML ?? '')
+          if (!sanitized || typeof document === 'undefined') return sanitized
+          // Re-render image islands from their payload so exports (PDF/DOCX/HTML)
+          // keep crops, rotations and captions even though inline styles are
+          // stripped from the stored note HTML.
+          const holder = document.createElement('div')
+          holder.innerHTML = sanitized
+          // Exports (HTML/DOCX/PDF) should not gain click-through wrappers.
+          rehydrateImageBlocksForDisplay(holder, { linkToSource: false, lazy: false })
+          return holder.innerHTML
+        },
         setHTML: (html: string) => {
           const editorEl = editorRef.current
           if (!editorEl || !editorEl.isConnected) return
@@ -2763,9 +2809,11 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
 
       const initImageBlocks = async () => {
         try {
-          const { initializeImageBlockInteractions } = await import('@/lib/editor/imageBlock')
+          const { initializeImageBlockInteractions } = await import('@/lib/editor/imageBlockInteractions')
           if (!mounted || !editorRef.current) return
-          cleanupFn = initializeImageBlockInteractions(editorRef.current, emitChange)
+          cleanupFn = initializeImageBlockInteractions(editorRef.current, emitChange, {
+            onReplaceImage: onImageReplace,
+          })
         } catch (error) {
           console.error('Failed to initialize image block interactions:', error)
         }
@@ -2779,7 +2827,7 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
           cleanupFn()
         }
       }
-    }, [emitChange])
+    }, [emitChange, onImageReplace])
 
     // Initialize list drag-to-reorder
     useEffect(() => {
@@ -3233,44 +3281,104 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
       placeholderText: string = 'Uploading image...'
     ): boolean => {
       const callback = kind === 'drop' ? (onImageDrop || onImagePaste) : onImagePaste
-      if (!callback || !editorRef.current) {
+      const editor = editorRef.current
+      if (!callback || !editor) {
         return false
       }
 
       const placeholderId = `image-placeholder-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      const placeholderHtml = `<div id="${placeholderId}" class="inline-flex items-center gap-2 px-3 py-2 text-sm bg-gray-100 text-gray-500 rounded border border-gray-300 animate-pulse" contenteditable="false">${placeholderText}</div>`
+      activeImagePlaceholdersRef.current.add(placeholderId)
+      const placeholderHtml = `<div id="${placeholderId}" data-block="true" data-block-type="image-placeholder" class="image-upload-placeholder" contenteditable="false" role="status" aria-live="polite"><span class="image-upload-spinner" aria-hidden="true"></span><span>${placeholderText}</span></div>`
 
-      insertHTMLAtSelection(placeholderHtml)
+      if (!insertCustomBlockAtSelection(placeholderHtml, true)) {
+        activeImagePlaceholdersRef.current.delete(placeholderId)
+        return false
+      }
+
+      // Keep block-level images out of paragraphs/headings when the caret sat
+      // inside one, then leave the caret after the placeholder so multiple
+      // pasted/dropped images keep their order.
+      const placePlaceholder = () => {
+        const placeholder = editor.querySelector(`#${placeholderId}`)
+        if (!placeholder) return null
+        const enclosing = placeholder.parentElement === editor
+          ? placeholder
+          : getTopLevelBlock(placeholder, editor)
+        if (enclosing && enclosing !== placeholder && enclosing.parentElement === editor) {
+          enclosing.after(placeholder)
+        }
+        const selection = window.getSelection()
+        if (selection) {
+          const range = document.createRange()
+          range.setStartAfter(placeholder)
+          range.collapse(true)
+          selection.removeAllRanges()
+          selection.addRange(range)
+        }
+        return placeholder
+      }
+
+      placePlaceholder()
       emitChange()
+
+      const finishWithBlock = (placeholder: HTMLElement, blockEl: HTMLElement) => {
+        placeholder.replaceWith(blockEl)
+        const enclosing = blockEl.parentElement === editor
+          ? blockEl
+          : getTopLevelBlock(blockEl, editor)
+        if (enclosing && enclosing !== blockEl && enclosing.parentElement === editor) {
+          enclosing.after(blockEl)
+        }
+
+        // Make sure the user can keep typing after the image.
+        if (!blockEl.nextElementSibling) {
+          const paragraph = document.createElement('p')
+          paragraph.appendChild(document.createElement('br'))
+          blockEl.after(paragraph)
+          const selection = window.getSelection()
+          if (selection) {
+            const range = document.createRange()
+            range.setStart(paragraph, 0)
+            range.collapse(true)
+            selection.removeAllRanges()
+            selection.addRange(range)
+          }
+        }
+        emitChange()
+      }
 
       callback(file)
         .then((result) => {
-          const placeholder = editorRef.current?.querySelector(`#${placeholderId}`)
+          const placeholder = editorRef.current?.querySelector(`#${placeholderId}`) as HTMLElement | null
           if (placeholder && result) {
-            const blockDescriptor = customBlocks?.find((b) => b.type === 'image')
+            const blockDescriptor = (customBlocksRef.current || []).find((b) => b.type === 'image')
             if (blockDescriptor) {
               const blockHtml = blockDescriptor.render(result)
               const wrapper = document.createElement('div')
               wrapper.innerHTML = blockHtml
-              const blockEl = wrapper.firstElementChild
+              const blockEl = wrapper.firstElementChild as HTMLElement | null
               if (blockEl) {
-                placeholder.replaceWith(blockEl)
-                emitChange()
+                activeImagePlaceholdersRef.current.delete(placeholderId)
+                finishWithBlock(placeholder, blockEl)
                 return
               }
             }
           }
 
+          activeImagePlaceholdersRef.current.delete(placeholderId)
           if (placeholder) {
             placeholder.remove()
+            if (editorRef.current) ensureEditorHasContent(editorRef.current)
             emitChange()
           }
         })
         .catch((err) => {
           console.error('Image upload failed:', err)
-          const placeholder = editorRef.current?.querySelector(`#${placeholderId}`)
+          activeImagePlaceholdersRef.current.delete(placeholderId)
+          const placeholder = editorRef.current?.querySelector(`#${placeholderId}`) as HTMLElement | null
           if (placeholder) {
             placeholder.remove()
+            if (editorRef.current) ensureEditorHasContent(editorRef.current)
             emitChange()
           }
         })
@@ -3363,17 +3471,24 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
         }
 
         // ── 0b. Image/file paste path ─────────────────────────────────────
-        // Check for pasted images (e.g., screenshots from clipboard)
+        // Check for pasted images (e.g., screenshots from clipboard). Several
+        // files can be on the clipboard at once; each gets its own placeholder
+        // so uploads finish independently without reordering the images.
         if (onImagePaste && event.clipboardData.items) {
-          for (const item of Array.from(event.clipboardData.items)) {
-            if (item.type.startsWith('image/')) {
-              const file = item.getAsFile()
-              if (file) {
-                if (handleAsyncImageInsertion(file, 'paste', 'Uploading pasted image...')) {
-                  return // Don't process further — image paste handled
-                }
-              }
+          const imageFiles = Array.from(event.clipboardData.items)
+            .filter((item) => item.type.startsWith('image/'))
+            .map((item) => item.getAsFile())
+            .filter((file): file is File => Boolean(file))
+
+          if (imageFiles.length > 0) {
+            const label = imageFiles.length > 1
+              ? `Uploading ${imageFiles.length} images...`
+              : 'Uploading pasted image...'
+            let handled = false
+            for (const file of imageFiles) {
+              handled = handleAsyncImageInsertion(file, 'paste', label) || handled
             }
+            if (handled) return // Don't process further — image paste handled
           }
         }
         const textForPlainPaste = textWithoutGeminiCitations
@@ -3513,8 +3628,9 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
     const handleDrop = (event: ReactDragEvent<HTMLDivElement>) => {
       if (disabled) return
 
-      const imageFile = Array.from(event.dataTransfer?.files || []).find((file) => file.type.startsWith('image/'))
-      if (!imageFile) return
+      const imageFiles = Array.from(event.dataTransfer?.files || [])
+        .filter((file) => file.type.startsWith('image/'))
+      if (imageFiles.length === 0) return
 
       event.preventDefault()
 
@@ -3547,7 +3663,12 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
         }
       }
 
-      handleAsyncImageInsertion(imageFile, 'drop', 'Uploading dropped image...')
+      const label = imageFiles.length > 1
+        ? `Uploading ${imageFiles.length} images...`
+        : 'Uploading dropped image...'
+      for (const file of imageFiles) {
+        handleAsyncImageInsertion(file, 'drop', label)
+      }
     }
 
     // Keep the outline toggle in sync with the currently selected table.

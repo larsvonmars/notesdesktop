@@ -35,6 +35,7 @@ import type { DataSheetData } from '@/components/DataSheetEditor'
 import type { PdfAnnotationData } from '@/components/PdfAnnotationEditor'
 import { SIGNIFIER_LABELS, SIGNIFIER_SYMBOLS, type BulletSignifier } from '@/lib/bullet-journal'
 import { getNoteTypePresentation } from '@/lib/note-types'
+import { rehydrateImageBlocksForDisplay } from '@/lib/editor/imageBlock'
 import { useTheme } from '@/lib/theme-context'
 
 interface SharedNoteViewProps {
@@ -121,6 +122,10 @@ function postProcessNoteHtml(html: string): string {
     usedIds.add(final)
     ;(el as HTMLElement).id = final
   }
+
+  // 6. Image islands: re-render from their payload so crops/rotations survive
+  //    (inline styles are not part of the stored HTML) and drop editing controls.
+  rehydrateImageBlocksForDisplay(doc.body)
 
   return doc.body.innerHTML
 }

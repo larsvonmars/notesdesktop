@@ -1298,7 +1298,8 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
       sourceType,
       uploadedAt: new Date().toISOString(),
       width: dimensions?.width,
-      height: dimensions?.height,
+      naturalWidth: dimensions?.width,
+      naturalHeight: dimensions?.height,
     }
   }, [note?.id, noteImageUploadPath, toast])
 
@@ -1360,6 +1361,8 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
           if (payload.storagePath) container.setAttribute('data-storage-path', payload.storagePath)
           if (payload.mimeType) container.setAttribute('data-mime-type', payload.mimeType)
           if (payload.sizeBytes) container.setAttribute('data-size-bytes', String(payload.sizeBytes))
+          if (payload.naturalWidth) container.setAttribute('data-natural-width', String(payload.naturalWidth))
+          if (payload.naturalHeight) container.setAttribute('data-natural-height', String(payload.naturalHeight))
           container.setAttribute('data-source-type', 'migration')
           if (payload.uploadedAt) container.setAttribute('data-uploaded-at', payload.uploadedAt)
 
@@ -1376,6 +1379,8 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
               storagePath: payload.storagePath,
               mimeType: payload.mimeType,
               sizeBytes: payload.sizeBytes,
+              naturalWidth: payload.naturalWidth,
+              naturalHeight: payload.naturalHeight,
               sourceType: 'migration',
               uploadedAt: payload.uploadedAt,
             }
@@ -1489,6 +1494,53 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   }, [])
 
   /**
+   * Open the platform image picker (Tauri native dialog or a web file input)
+   * and return the selected file. Shared by insert and replace.
+   */
+  const pickImageFile = useCallback(async (): Promise<File | null> => {
+    const { isTauriEnvironment, selectImageFile, readImageAsDataUrl } = await import('@/lib/tauri/imageStorage')
+
+    if (isTauriEnvironment()) {
+      const selected = await selectImageFile()
+      if (!selected) return null
+
+      const dataUrl = await readImageAsDataUrl(selected.path)
+      if (!dataUrl) return null
+      return dataUrlToFile(dataUrl, selected.name)
+    }
+
+    return new Promise<File | null>((resolve) => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = 'image/*'
+
+      let settled = false
+      const finish = (file: File | null) => {
+        if (settled) return
+        settled = true
+        resolve(file)
+      }
+
+      input.addEventListener('change', () => finish(input.files?.[0] ?? null))
+      input.addEventListener('cancel', () => finish(null))
+
+      // Some webviews never fire `cancel`. If the window actually lost focus
+      // (the native dialog opened) and regains it without a selection, treat
+      // the dialog as cancelled.
+      let dialogOpened = false
+      window.addEventListener('blur', () => { dialogOpened = true }, { once: true })
+      window.addEventListener('focus', () => {
+        if (!dialogOpened) return
+        window.setTimeout(() => {
+          if (!settled) finish(input.files?.[0] ?? null)
+        }, 600)
+      }, { once: true })
+
+      input.click()
+    })
+  }, [])
+
+  /**
    * Insert an image — reached from the block inserter (`/` → Image).
    * The selection is saved first because the native/HTML file dialog moves
    * focus away from the note.
@@ -1513,44 +1565,30 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
     }
 
     try {
-      // Try to use Tauri native file dialog first
-      const { isTauriEnvironment, selectImageFile, readImageAsDataUrl } = await import('@/lib/tauri/imageStorage')
-
-      if (isTauriEnvironment()) {
-        // Use Tauri native file dialog
-        const selected = await selectImageFile()
-
-        if (selected) {
-          const dataUrl = await readImageAsDataUrl(selected.path)
-          if (dataUrl) {
-            const imageFile = await dataUrlToFile(dataUrl, selected.name)
-            placeImage(await uploadAndBuildImagePayload(imageFile, 'insert'))
-          }
-        }
-      } else {
-        // Fall back to web file input
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = 'image/*'
-        input.onchange = async (e: Event) => {
-          const target = e.target as HTMLInputElement
-          const file = target.files?.[0]
-          if (file) {
-            try {
-              placeImage(await uploadAndBuildImagePayload(file, 'insert'))
-            } catch (uploadError) {
-              console.error('Image upload failed:', uploadError)
-              toast.push({ title: 'Upload failed', description: 'Could not upload image. Please try again.' })
-            }
-          }
-        }
-        input.click()
-      }
+      const file = await pickImageFile()
+      if (!file) return
+      placeImage(await uploadAndBuildImagePayload(file, 'insert'))
     } catch (error) {
       console.error('Failed to insert image:', error)
       toast.push({ title: 'Error', description: 'Failed to insert image. Please try again.' })
     }
-  }, [saveNoteLinkSelection, uploadAndBuildImagePayload, toast])
+  }, [pickImageFile, saveNoteLinkSelection, uploadAndBuildImagePayload, toast])
+
+  /**
+   * Replace an existing image in place. Invoked by the image details popover
+   * inside the rich text editor.
+   */
+  const handleReplaceImage = useCallback(async () => {
+    try {
+      const file = await pickImageFile()
+      if (!file) return null
+      return await uploadAndBuildImagePayload(file, 'insert')
+    } catch (error) {
+      console.error('Failed to replace image:', error)
+      toast.push({ title: 'Replace failed', description: 'Could not replace the image. Please try again.' })
+      return null
+    }
+  }, [pickImageFile, uploadAndBuildImagePayload, toast])
 
   const handleInsertFile = useCallback(() => {
     saveNoteLinkSelection()
@@ -3480,6 +3518,7 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
                     placeholder="Start writing your note..."
                     onImagePaste={handleImagePaste}
                     onImageDrop={handleImageDrop}
+                    onImageReplace={handleReplaceImage}
                     onCustomCommand={handleEditorCustomCommand}
                     customBlocks={editorCustomBlocks}
                     slashPickers={slashPickers}

@@ -18,6 +18,9 @@ export const SANITIZE_CONFIG: Config = {
     'contenteditable', 'xmlns', 'viewBox', 'fill', 'stroke',
     'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'd',
     'colspan', 'rowspan', 'data-checklist', 'style',
+    // Accessibility attributes used by interactive blocks
+    'role', 'aria-pressed', 'aria-hidden', 'aria-live',
+    'loading', 'decoding',
     // SVG geometry attributes used by block icons
     'points', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
     'x', 'y'

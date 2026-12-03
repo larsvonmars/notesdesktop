@@ -1,1090 +1,899 @@
 /**
  * Image Custom Block
- * Allows users to insert images into their notes with resize handlers and delete button
+ * -----------------
+ * The image block is a block-level "island" inside the contenteditable note
+ * editor. It keeps a canonical JSON payload in `data-block-payload`, which is
+ * the source of truth that survives the DOMPurify pass (inline styles are
+ * stripped from saved notes).
+ *
+ * Features:
+ *   • resize (aspect preserving)
+ *   • crop (non-destructive, composable, with aspect presets)
+ *   • rotate 90° steps and horizontal/vertical flip
+ *   • alignment (left / center / right / full width)
+ *   • caption and alt text
+ *   • optional link target
+ *   • fullscreen preview (lightbox)
+ *   • drag-to-reposition
+ *   • lazy loading, loading / error states and a retry action
+ *
+ * This module only contains the data model + HTML rendering / parsing. All
+ * interaction code lives in `imageBlockInteractions.ts`.
  */
 
 import type { CustomBlockDescriptor } from '../../components/RichTextEditor'
 
 export type ImageAlignment = 'left' | 'center' | 'right' | 'full'
+export type ImageRotation = 0 | 90 | 180 | 270
 
 export interface CropData {
-  x: number // X position as percentage (0-100)
-  y: number // Y position as percentage (0-100)
-  width: number // Width as percentage (0-100)
-  height: number // Height as percentage (0-100)
+  /** X position as percentage of the (transformed) source image (0–100). */
+  x: number
+  /** Y position as percentage of the (transformed) source image (0–100). */
+  y: number
+  /** Width as percentage of the (transformed) source image (1–100). */
+  width: number
+  /** Height as percentage of the (transformed) source image (1–100). */
+  height: number
+  /**
+   * Aspect ratio (width / height) of the crop region in screen pixels.
+   * Stored so cropped images render correctly even when the natural image
+   * dimensions are not known (legacy notes).
+   */
+  aspect?: number
 }
 
 export interface ImagePayload {
   src: string
   alt?: string
+  caption?: string
   attachmentId?: string
   storagePath?: string
   mimeType?: string
   sizeBytes?: number
-  sourceType?: 'insert' | 'paste' | 'drop' | 'migration'
+  sourceType?: 'insert' | 'paste' | 'drop' | 'migration' | 'replace'
   uploadedAt?: string
+  /** Display width in pixels (not necessarily the natural width). */
   width?: number
+  /** Legacy display height (rarely used – height follows the aspect ratio). */
   height?: number
+  naturalWidth?: number
+  naturalHeight?: number
   alignment?: ImageAlignment
   crop?: CropData
-  caption?: string
+  rotation?: ImageRotation
+  flipX?: boolean
+  flipY?: boolean
+  linkUrl?: string
 }
 
-// Minimum image dimensions in pixels
-const MIN_IMAGE_SIZE = 100
-// Maximum image dimensions in pixels to prevent performance issues
-const MAX_IMAGE_SIZE = 4000
+export interface ImageRenderOptions {
+  /** Render the editing toolbar / delete button (default true). */
+  controls?: boolean
+  /** Render without editing affordances. */
+  displayMode?: boolean
+  /** Wrap the visual in a link to the original image (display mode only). */
+  linkToSource?: boolean
+  /** Use `loading="lazy"` (disable for print/export rendering). */
+  lazy?: boolean
+}
 
-/**
- * Escape HTML entities to prevent XSS
- */
-function escapeHtml(str: string): string {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
+export interface ImageGeometry {
+  /** A layout frame is required for cropped and/or 90°/270° rotated images. */
+  hasFrame: boolean
+  /** Aspect ratio (width / height) of the visible frame. */
+  frameAspectRatio?: number
+  /** Absolutely positioned layer that is scaled/offset to crop the image. */
+  layer?: {
+    widthPercent: number
+    leftPercent: number
+    topPercent: number
+    aspectRatio?: number
+  }
+  imageWidthPercent: number
+  absoluteImage: boolean
+  imageTransform?: string
+  rotation: ImageRotation
+  /** Natural dimensions were missing – interactions will fix the geometry once loaded. */
+  pendingGeometry: boolean
+}
+
+// Minimum / maximum *display* width in pixels.
+export const MIN_IMAGE_SIZE = 100
+export const MAX_IMAGE_SIZE = 4000
+
+const MIN_CROP_PERCENT = 1
+const MAX_CROP_PERCENT = 100
+
+const ALLOWED_SRC_SCHEMES = new Set([
+  'http',
+  'https',
+  'blob',
+  'file',
+  'asset',
+  'tauri',
+  'capacitor',
+  'ionic',
+  'data',
+])
+
+const SOURCE_TYPES: ReadonlySet<string> = new Set(['insert', 'paste', 'drop', 'migration', 'replace'])
+
+// ─── Small helpers ───────────────────────────────────────────────────────────
+
+/** Escape text content for use in HTML. SSR safe (does not touch the DOM). */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>]/g, (char) => {
+    if (char === '&') return '&amp;'
+    if (char === '<') return '&lt;'
+    return '&gt;'
+  })
+}
+
+/** Escape a value for use inside a double-quoted attribute. */
+export function escapeAttribute(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function toFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : undefined
+  }
+  return undefined
+}
+
+function round(value: number, decimals = 2): number {
+  const factor = 10 ** decimals
+  return Math.round(value * factor) / factor
+}
+
+/** Validate and clamp a display width. */
+export function sanitizeImageWidth(value: unknown): number | undefined {
+  const parsed = toFiniteNumber(value)
+  if (parsed === undefined) return undefined
+  return Math.round(clampNumber(parsed, MIN_IMAGE_SIZE, MAX_IMAGE_SIZE))
+}
+
+/** Validate a natural pixel dimension (no minimum clamp). */
+function sanitizeNaturalDimension(value: unknown): number | undefined {
+  const parsed = toFiniteNumber(value)
+  if (parsed === undefined || parsed <= 0) return undefined
+  return Math.round(clampNumber(parsed, 1, 100000))
 }
 
 /**
- * Validate and sanitize dimension values
+ * Only allow image sources that cannot execute script. Relative URLs are
+ * allowed (they cannot introduce a scheme), `data:` is restricted to images.
  */
-function sanitizeDimension(value: number | undefined): number | undefined {
-  if (value === undefined || value === null) return undefined
-  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
-  if (value < MIN_IMAGE_SIZE) return MIN_IMAGE_SIZE
-  if (value > MAX_IMAGE_SIZE) return MAX_IMAGE_SIZE
-  return Math.round(value)
+export function sanitizeImageSource(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const src = value.trim()
+  if (!src) return null
+  // Browsers ignore whitespace inside a URL scheme (`java\nscript:`), so
+  // validate the compacted form. Whitespace inside data URLs is harmless in an
+  // <img> context and is kept for legacy content.
+  const compact = src.replace(/\s+/g, '')
+  const schemeMatch = /^([a-z][a-z0-9+.-]*):/i.exec(compact)
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase()
+    if (!ALLOWED_SRC_SCHEMES.has(scheme)) return null
+    if (scheme === 'data' && !compact.toLowerCase().startsWith('data:image/')) return null
+  }
+
+  return src
 }
 
+/** Only allow safe link targets for the optional image link. */
+export function sanitizeImageLink(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const url = value.trim()
+  if (!url) return undefined
+  if (/[\u0000-\u001F\u007F]/.test(url)) return undefined
+  if (url.startsWith('#')) return url
+
+  // Validate the compacted form – browsers strip whitespace inside schemes.
+  const compact = url.replace(/\s+/g, '')
+  const schemeMatch = /^([a-z][a-z0-9+.-]*):/i.exec(compact)
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase()
+    return scheme === 'http' || scheme === 'https' || scheme === 'mailto' ? url : undefined
+  }
+
+  // Relative URLs (e.g. /notes/1 or ./image.png) are fine.
+  return url
+}
+
+export function sanitizeImageRotation(value: unknown): ImageRotation {
+  const parsed = toFiniteNumber(value)
+  if (parsed === undefined) return 0
+  const normalized = ((Math.round(parsed / 90) * 90) % 360 + 360) % 360
+  if (normalized === 90) return 90
+  if (normalized === 180) return 180
+  if (normalized === 270) return 270
+  return 0
+}
+
+export function sanitizeImageAlignment(value: unknown): ImageAlignment | undefined {
+  return value === 'left' || value === 'center' || value === 'right' || value === 'full'
+    ? value
+    : undefined
+}
+
+/** Normalize crop rectangles so they can never escape the image. */
+export function normalizeCropData(value: unknown): CropData | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const raw = value as Partial<CropData>
+
+  let x = clampNumber(toFiniteNumber(raw.x) ?? 0, 0, MAX_CROP_PERCENT)
+  let y = clampNumber(toFiniteNumber(raw.y) ?? 0, 0, MAX_CROP_PERCENT)
+  let width = clampNumber(toFiniteNumber(raw.width) ?? MAX_CROP_PERCENT, MIN_CROP_PERCENT, MAX_CROP_PERCENT)
+  let height = clampNumber(toFiniteNumber(raw.height) ?? MAX_CROP_PERCENT, MIN_CROP_PERCENT, MAX_CROP_PERCENT)
+
+  width = Math.min(width, MAX_CROP_PERCENT - x)
+  height = Math.min(height, MAX_CROP_PERCENT - y)
+  if (width < MIN_CROP_PERCENT || height < MIN_CROP_PERCENT) return undefined
+
+  const aspectValue = toFiniteNumber(raw.aspect)
+  const aspect = aspectValue !== undefined && aspectValue > 0
+    ? round(clampNumber(aspectValue, 0.01, 100), 5)
+    : undefined
+
+  x = round(x)
+  y = round(y)
+  width = round(width)
+  height = round(height)
+
+  if (x === 0 && y === 0 && width >= 100 && height >= 100) return undefined
+
+  return { x, y, width, height, ...(aspect !== undefined ? { aspect } : {}) }
+}
+
+/** Rotate a crop rectangle. Keeps the visible content stable when rotating. */
+export function rotateCropRect(crop: CropData, clockwise = true): CropData {
+  const x = clampNumber(crop.x, 0, 100)
+  const y = clampNumber(crop.y, 0, 100)
+  const width = clampNumber(crop.width, MIN_CROP_PERCENT, 100)
+  const height = clampNumber(crop.height, MIN_CROP_PERCENT, 100)
+
+  // Normalized-coordinate mapping: clockwise turns the top-left origin, so
+  // x' = 100 - y - height and y' = x; counter-clockwise is the mirror image.
+  const mapped = clockwise
+    ? { x: 100 - (y + height), y: x, width: height, height: width }
+    : { x: y, y: 100 - (x + width), width: height, height: width }
+
+  return normalizeCropData({
+    ...mapped,
+    aspect: crop.aspect ? 1 / crop.aspect : undefined,
+  }) ?? {
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    ...(crop.aspect ? { aspect: 1 / crop.aspect } : {}),
+  }
+}
+
+// ─── Payload normalization ───────────────────────────────────────────────────
+
 /**
- * Custom block descriptor for images
+ * Build a clean payload from arbitrary input. Returns `undefined` when the
+ * image source is missing/unsafe.
  */
-export const imageBlock: CustomBlockDescriptor = {
-  type: 'image',
-  
-  render: (payload?: ImagePayload) => {
-    if (!payload || !payload.src) {
-      return '<div class="inline-flex items-center gap-2 px-3 py-2 text-sm bg-gray-100 text-gray-400 rounded border border-gray-300">🖼️ Invalid Image</div>'
+export function normalizeImagePayload(input: Partial<ImagePayload> | null | undefined): ImagePayload | undefined {
+  if (!input || typeof input !== 'object') return undefined
+
+  const src = sanitizeImageSource(input.src)
+  if (!src) return undefined
+
+  const payload: ImagePayload = {
+    ...input,
+    src,
+    alt: typeof input.alt === 'string' && input.alt.trim() ? input.alt.trim() : undefined,
+    caption: typeof input.caption === 'string' && input.caption.trim() ? input.caption : undefined,
+    width: sanitizeImageWidth(input.width),
+    height: sanitizeNaturalDimension(input.height),
+    naturalWidth: sanitizeNaturalDimension(input.naturalWidth),
+    naturalHeight: sanitizeNaturalDimension(input.naturalHeight),
+    alignment: sanitizeImageAlignment(input.alignment),
+    crop: normalizeCropData(input.crop),
+    rotation: sanitizeImageRotation(input.rotation),
+    flipX: input.flipX === true,
+    flipY: input.flipY === true,
+    linkUrl: sanitizeImageLink(input.linkUrl),
+    sourceType: typeof input.sourceType === 'string' && SOURCE_TYPES.has(input.sourceType)
+      ? (input.sourceType as ImagePayload['sourceType'])
+      : undefined,
+  }
+
+  // Payloads written before naturalWidth/naturalHeight existed stored the
+  // natural dimensions in width/height. Migrate them once so later resizes
+  // cannot be mistaken for a new natural aspect ratio.
+  if (!payload.naturalWidth && !payload.naturalHeight && payload.width && payload.height) {
+    payload.naturalWidth = payload.width
+    payload.naturalHeight = payload.height
+  }
+
+  if (typeof input.attachmentId === 'string' && input.attachmentId.trim()) {
+    payload.attachmentId = input.attachmentId.trim()
+  }
+  if (typeof input.storagePath === 'string' && input.storagePath.trim()) {
+    payload.storagePath = input.storagePath.trim()
+  }
+  if (typeof input.mimeType === 'string' && input.mimeType.trim()) {
+    payload.mimeType = input.mimeType.trim()
+  }
+  if (typeof input.uploadedAt === 'string' && input.uploadedAt.trim()) {
+    payload.uploadedAt = input.uploadedAt.trim()
+  }
+  const size = toFiniteNumber(input.sizeBytes)
+  payload.sizeBytes = size !== undefined && size >= 0 ? Math.round(size) : undefined
+
+  // Strip undefined keys so the attributed payload stays compact.
+  for (const key of Object.keys(payload) as Array<keyof ImagePayload>) {
+    if (payload[key] === undefined) delete payload[key]
+  }
+
+  return payload
+}
+
+export function encodeImagePayload(payload: ImagePayload): string {
+  try {
+    return encodeURIComponent(JSON.stringify(payload))
+  } catch {
+    return ''
+  }
+}
+
+export function decodeImagePayload(value: string | null | undefined): ImagePayload | undefined {
+  if (!value) return undefined
+  try {
+    const parsed = JSON.parse(decodeURIComponent(value)) as Partial<ImagePayload>
+    return normalizeImagePayload(parsed)
+  } catch {
+    return undefined
+  }
+}
+
+/** Natural width / height from the payload (falling back to legacy fields). */
+export function getNaturalDimensions(payload: ImagePayload): { width?: number; height?: number } {
+  const width = sanitizeNaturalDimension(payload.naturalWidth)
+  const height = sanitizeNaturalDimension(payload.naturalHeight)
+  if (width && height) return { width, height }
+
+  // Older payloads stored the natural dimensions in width/height.
+  if (!width && !height && payload.width && payload.height) {
+    return {
+      width: sanitizeNaturalDimension(payload.width),
+      height: sanitizeNaturalDimension(payload.height),
     }
+  }
 
-    const src = escapeHtml(payload.src)
-    const alt = escapeHtml(payload.alt || 'Image')
-    const caption = payload.caption ? escapeHtml(payload.caption) : ''
-    const alignment = payload.alignment || 'center'
-    const attachmentId = payload.attachmentId ? escapeHtml(payload.attachmentId) : ''
-    const storagePath = payload.storagePath ? escapeHtml(payload.storagePath) : ''
-    const mimeType = payload.mimeType ? escapeHtml(payload.mimeType) : ''
-    const sourceType = payload.sourceType ? escapeHtml(payload.sourceType) : ''
-    const uploadedAt = payload.uploadedAt ? escapeHtml(payload.uploadedAt) : ''
-    const sizeBytes = typeof payload.sizeBytes === 'number' && Number.isFinite(payload.sizeBytes)
-      ? Math.max(0, Math.round(payload.sizeBytes))
-      : undefined
-    
-    // Sanitize dimensions
-    const width = sanitizeDimension(payload.width)
-    
-    // Store width as a data-attribute (survives DOMPurify ALLOW_DATA_ATTR; rehydrated to style.width at runtime)
-    // Also set inline style for immediate render (stripped by sanitiser on save, restored by rehydrateImageWidths)
-    const wrapperWidthAttr = width ? ` data-width="${width}" style="width: ${width}px"` : ''
-    
-    // Container alignment classes
-    let containerClasses = 'image-block-container my-4 relative group'
-    if (alignment === 'left') {
-      containerClasses += ' mr-auto'
-    } else if (alignment === 'right') {
-      containerClasses += ' ml-auto'
-    } else if (alignment === 'center') {
-      containerClasses += ' mx-auto'
-    } else if (alignment === 'full') {
-      containerClasses += ' w-full'
+  return { width, height }
+}
+
+// ─── Geometry ────────────────────────────────────────────────────────────────
+
+/**
+ * Compute the CSS geometry for an image block.
+ *
+ * The render pipeline is: rotate the source image → crop the rotated image in
+ * screen space. That means crop percentages are always relative to what the
+ * user currently sees, which keeps cropping intuitive after rotations.
+ */
+export function computeImageGeometry(payload: ImagePayload): ImageGeometry {
+  const rotation = sanitizeImageRotation(payload.rotation)
+  const rotated = rotation === 90 || rotation === 270
+  const crop = normalizeCropData(payload.crop)
+  const natural = getNaturalDimensions(payload)
+  const naturalAspect = natural.width && natural.height ? natural.width / natural.height : undefined
+
+  let displayAspect = naturalAspect !== undefined
+    ? (rotated ? 1 / naturalAspect : naturalAspect)
+    : undefined
+
+  // A stored crop aspect lets us recover the display aspect even when natural
+  // dimensions were not persisted (very old notes).
+  if (displayAspect === undefined && crop?.aspect) {
+    displayAspect = (crop.aspect * crop.height) / crop.width
+  }
+
+  const hasFrame = Boolean(crop || rotated)
+  let frameAspectRatio: number | undefined
+  let pendingGeometry = false
+
+  if (hasFrame) {
+    frameAspectRatio = crop
+      ? (crop.aspect ?? (displayAspect !== undefined ? (displayAspect * crop.width) / crop.height : undefined))
+      : displayAspect
+
+    if (frameAspectRatio === undefined || !Number.isFinite(frameAspectRatio) || frameAspectRatio <= 0) {
+      frameAspectRatio = 1
+      pendingGeometry = true
     }
-    
-    // Apply crop if present
-    let imgStyles = 'display: block; width: 100%; height: auto;'
-    let imgClasses = 'image-block-img rounded-lg border border-gray-200'
-    
-    if (payload.crop) {
-      // Use object-fit and object-position for cropping
-      const { x, y, width: cropWidth, height: cropHeight } = payload.crop
-      imgStyles = `
-        display: block;
-        width: 100%;
-        height: 0;
-        padding-bottom: ${cropHeight}%;
-        object-fit: cover;
-        object-position: ${x}% ${y}%;
-      `.trim().replace(/\s+/g, ' ')
-    }
+  }
 
-    // Create an image block with custom UI elements
-    const attachmentAttributes = [
-      attachmentId ? `data-attachment-id="${attachmentId}"` : '',
-      storagePath ? `data-storage-path="${storagePath}"` : '',
-      mimeType ? `data-mime-type="${mimeType}"` : '',
-      sourceType ? `data-source-type="${sourceType}"` : '',
-      uploadedAt ? `data-uploaded-at="${uploadedAt}"` : '',
-      sizeBytes !== undefined ? `data-size-bytes="${sizeBytes}"` : '',
-    ].filter(Boolean).join(' ')
+  const layer = hasFrame
+    ? {
+        widthPercent: crop ? 10000 / crop.width : 100,
+        leftPercent: crop ? -((crop.x / crop.width) * 100) : 0,
+        topPercent: crop ? -((crop.y / crop.height) * 100) : 0,
+        aspectRatio: rotated ? displayAspect : undefined,
+      }
+    : undefined
 
-    return `<div class="${containerClasses}" data-block="true" data-block-type="image" data-alignment="${alignment}" ${attachmentAttributes}>
+  if (layer && layer.aspectRatio !== undefined && (!Number.isFinite(layer.aspectRatio) || layer.aspectRatio <= 0)) {
+    pendingGeometry = true
+    layer.aspectRatio = undefined
+  }
 
-      <div class="image-block-wrapper relative inline-flex flex-col justify-center items-center max-w-full"${wrapperWidthAttr}>
-        <div class="relative inline-block">
+  let imageWidthPercent = 100
+  let absoluteImage = false
+  let imageTransform: string | undefined
 
-          <img src="${src}" alt="${alt}" class="${imgClasses}" style="${imgStyles}" draggable="false" contenteditable="false" />
-          
-          <!-- Toolbar (top-left corner, shows on hover) -->
-          <div class="image-toolbar absolute top-2 left-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-20" contenteditable="false">
-            <!-- Alignment buttons -->
-            <button type="button" class="image-align-btn w-8 h-8 bg-white hover:bg-gray-100 text-gray-700 rounded shadow-lg flex items-center justify-center" data-align="left" aria-label="Align left" title="Align left" contenteditable="false">
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="17" y1="10" x2="3" y2="10" />
-                <line x1="21" y1="6" x2="3" y2="6" />
-                <line x1="21" y1="14" x2="3" y2="14" />
-                <line x1="17" y1="18" x2="3" y2="18" />
-              </svg>
-            </button>
-            <button type="button" class="image-align-btn w-8 h-8 bg-white hover:bg-gray-100 text-gray-700 rounded shadow-lg flex items-center justify-center" data-align="center" aria-label="Align center" title="Align center" contenteditable="false">
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="10" x2="6" y2="10" />
-                <line x1="21" y1="6" x2="3" y2="6" />
-                <line x1="21" y1="14" x2="3" y2="14" />
-                <line x1="18" y1="18" x2="6" y2="18" />
-              </svg>
-            </button>
-            <button type="button" class="image-align-btn w-8 h-8 bg-white hover:bg-gray-100 text-gray-700 rounded shadow-lg flex items-center justify-center" data-align="right" aria-label="Align right" title="Align right" contenteditable="false">
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="21" y1="10" x2="7" y2="10" />
-                <line x1="21" y1="6" x2="3" y2="6" />
-                <line x1="21" y1="14" x2="3" y2="14" />
-                <line x1="21" y1="18" x2="7" y2="18" />
-              </svg>
-            </button>
-            <button type="button" class="image-align-btn w-8 h-8 bg-white hover:bg-gray-100 text-gray-700 rounded shadow-lg flex items-center justify-center" data-align="full" aria-label="Full width" title="Full width" contenteditable="false">
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="15 3 21 3 21 9" />
-                <polyline points="9 21 3 21 3 15" />
-                <line x1="21" y1="3" x2="14" y2="10" />
-                <line x1="3" y1="21" x2="10" y2="14" />
-              </svg>
-            </button>
-            <!-- Crop button -->
-            <button type="button" class="image-crop-btn w-8 h-8 bg-white hover:bg-gray-100 text-gray-700 rounded shadow-lg flex items-center justify-center" aria-label="Crop image" title="Crop image" contenteditable="false">
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M6.13 1L6 16a2 2 0 0 0 2 2h15" />
-                <path d="M1 6.13L16 6a2 2 0 0 1 2 2v15" />
-              </svg>
-            </button>
-          </div>
-          
-          <!-- Delete button (top-right corner) -->
-          <button type="button" class="image-delete-btn absolute top-2 right-2 w-8 h-8 bg-red-500 hover:bg-red-600 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-lg flex items-center justify-center z-20" aria-label="Delete image" title="Delete image" contenteditable="false">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 6h18" />
-              <path d="M19 6v14c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2V6" />
-              <path d="M8 6V4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2v2" />
-              <line x1="10" y1="11" x2="10" y2="17" />
-              <line x1="14" y1="11" x2="14" y2="17" />
-            </svg>
-          </button>
+  if (rotated) {
+    absoluteImage = true
+    imageWidthPercent = naturalAspect ? naturalAspect * 100 : 100
+    imageTransform = `translate(-50%, -50%) rotate(${rotation}deg)`
+    if (!naturalAspect) pendingGeometry = true
+  } else if (rotation === 180) {
+    imageTransform = 'rotate(180deg)'
+  }
 
-        </div>
-        ${caption ? `<div class="image-caption text-sm text-gray-600 italic mt-2 px-2 text-center" contenteditable="true">${caption}</div>` : ''}
-        <!-- Note: Caption is escaped during render and further sanitized by DOMPurify in RichTextEditor.
-             The contenteditable="true" allows editing, and content is sanitized on save. -->
+  return {
+    hasFrame,
+    frameAspectRatio,
+    layer,
+    imageWidthPercent,
+    absoluteImage,
+    imageTransform,
+    rotation,
+    pendingGeometry,
+  }
+}
+
+// ─── HTML rendering ──────────────────────────────────────────────────────────
+
+const ICONS = {
+  alignLeft:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>',
+  alignCenter:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="10" x2="6" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="18" y1="18" x2="6" y2="18"/></svg>',
+  alignRight:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" y1="10" x2="7" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="21" y1="18" x2="7" y2="18"/></svg>',
+  alignFull:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
+  crop:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/></svg>',
+  rotate:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2v6h-6"/><path d="M21 8a9 9 0 1 0 2.2 9"/></svg>',
+  flipH:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="3" x2="12" y2="21"/><polyline points="8 7 4 12 8 17"/><polyline points="16 7 20 12 16 17"/></svg>',
+  details:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  expand:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  trash:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2V6"/><path d="M8 6V4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
+} as const
+
+function renderToolbarHtml(alignment: ImageAlignment): string {
+  const alignBtn = (value: ImageAlignment, label: string, icon: string) => {
+    const active = alignment === value
+    return `<button type="button" class="image-tool-btn image-align-btn${active ? ' is-active' : ''}" data-align="${value}" aria-label="${escapeAttribute(label)}" aria-pressed="${active ? 'true' : 'false'}" title="${escapeAttribute(label)}" contenteditable="false">${icon}</button>`
+  }
+
+  return `<div class="image-toolbar" role="toolbar" aria-label="Image actions" contenteditable="false">
+      <div class="image-toolbar-group">
+        ${alignBtn('left', 'Align left', ICONS.alignLeft)}
+        ${alignBtn('center', 'Align center', ICONS.alignCenter)}
+        ${alignBtn('right', 'Align right', ICONS.alignRight)}
+        ${alignBtn('full', 'Full width', ICONS.alignFull)}
+      </div>
+      <span class="image-toolbar-sep" aria-hidden="true"></span>
+      <div class="image-toolbar-group">
+        <button type="button" class="image-tool-btn image-crop-btn" aria-label="Crop image" title="Crop image" contenteditable="false">${ICONS.crop}</button>
+        <button type="button" class="image-tool-btn image-rotate-btn" aria-label="Rotate image 90 degrees" title="Rotate 90° (Shift-click for left)" contenteditable="false">${ICONS.rotate}</button>
+        <button type="button" class="image-tool-btn image-flip-btn" aria-label="Flip image horizontally" title="Flip horizontally (Shift-click for vertical)" contenteditable="false">${ICONS.flipH}</button>
+      </div>
+      <span class="image-toolbar-sep" aria-hidden="true"></span>
+      <div class="image-toolbar-group">
+        <button type="button" class="image-tool-btn image-details-btn" aria-label="Image details" title="Alt text, caption, link and more" contenteditable="false">${ICONS.details}</button>
+        <button type="button" class="image-tool-btn image-expand-btn" aria-label="View image full size" title="View full size (double-click)" contenteditable="false">${ICONS.expand}</button>
       </div>
     </div>`
-  },
-  
-  parse: (el: HTMLElement): ImagePayload | undefined => {
-    const img = el.querySelector('img')
-    if (!img) {
-      return undefined
-    }
+}
 
-    const src = img.getAttribute('src')
-    if (!src) {
-      return undefined
-    }
+function renderVisualHtml(
+  payload: ImagePayload,
+  geometry: ImageGeometry,
+  alt: string,
+  options: { controls: boolean; linkToSource: boolean; lazy: boolean },
+): string {
+  const natural = getNaturalDimensions(payload)
+  const orientationTransforms: string[] = []
+  if (payload.flipX) orientationTransforms.push('scaleX(-1)')
+  if (payload.flipY) orientationTransforms.push('scaleY(-1)')
 
-    // Read width from data-width attribute (sanitizer-safe); fall back to inline style for legacy content
-    const wrapper = el.querySelector('.image-block-wrapper') as HTMLElement
-    let width: number | undefined = undefined
-    
-    if (wrapper) {
-      const dataWidth = wrapper.getAttribute('data-width')
-      if (dataWidth) {
-        const parsedWidth = parseInt(dataWidth, 10)
-        if (!Number.isNaN(parsedWidth)) width = parsedWidth
-      } else if (wrapper.style.width) {
-        const parsedWidth = parseInt(wrapper.style.width, 10)
-        if (!Number.isNaN(parsedWidth)) width = parsedWidth
+  const dimAttrs = [
+    natural.width ? `width="${natural.width}"` : '',
+    natural.height ? `height="${natural.height}"` : '',
+  ].filter(Boolean).join(' ')
+
+  const loadingAttr = options.lazy ? ' loading="lazy"' : ''
+
+  const imgStyle = [
+    'display: block',
+    `width: ${geometry.imageWidthPercent}%`,
+    'height: auto',
+    'max-width: none',
+    geometry.absoluteImage ? 'position: absolute' : '',
+    geometry.absoluteImage ? 'left: 50%' : '',
+    geometry.absoluteImage ? 'top: 50%' : '',
+    geometry.imageTransform ? `transform: ${geometry.imageTransform}` : '',
+  ].filter(Boolean).join('; ')
+
+  const imgHtml = `<img src="${escapeAttribute(payload.src)}" alt="${escapeAttribute(alt)}" class="image-block-img" style="${escapeAttribute(imgStyle)}" ${dimAttrs}${loadingAttr} decoding="async" draggable="false" contenteditable="false" />`
+
+  let visual = imgHtml
+
+  if (geometry.hasFrame) {
+    const frameAspect = geometry.frameAspectRatio ?? 1
+    const frameStyle = [
+      'position: relative',
+      'width: 100%',
+      'overflow: hidden',
+      `padding-bottom: ${round(100 / frameAspect, 4)}%`,
+      'border-radius: 0.5rem',
+    ].join('; ')
+
+    const layer = geometry.layer
+    const layerStyle = layer
+      ? [
+          'position: absolute',
+          `left: ${round(layer.leftPercent, 4)}%`,
+          `top: ${round(layer.topPercent, 4)}%`,
+          `width: ${round(layer.widthPercent, 4)}%`,
+          layer.aspectRatio ? `aspect-ratio: ${round(layer.aspectRatio, 5)}` : '',
+          layer.aspectRatio ? '' : 'height: auto',
+        ].filter(Boolean).join('; ')
+      : ''
+
+    visual = `<div class="image-render-frame" style="${escapeAttribute(frameStyle)}"><div class="image-render-layer" style="${escapeAttribute(layerStyle)}">${imgHtml}</div></div>`
+  }
+
+  if (orientationTransforms.length > 0) {
+    visual = `<div class="image-orientation-frame" style="transform: ${orientationTransforms.join(' ')}">${visual}</div>`
+  }
+
+  // Cropping/rotating without natural dimensions: interactions fix this after
+  // the image reports its natural size.
+  if (geometry.pendingGeometry) {
+    visual = `<div class="image-geometry-pending" data-geometry-pending="true">${visual}</div>`
+  }
+
+  if (options.controls) return visual
+  if (!options.linkToSource) return visual
+
+  // Only offer a click-through for navigable sources (`data:` / `blob:` /
+  // `file:` URLs are not safe top-level navigation targets).
+  const navigableSource = /^[a-z][a-z0-9+.-]*:/i.test(payload.src)
+    ? /^https?:/i.test(payload.src)
+    : true
+  const href = sanitizeImageLink(payload.linkUrl) || (navigableSource ? payload.src : undefined)
+  if (!href) return visual
+
+  return `<a class="image-block-display-link" href="${escapeAttribute(href)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeAttribute(`Open image: ${alt}`)}">${visual}</a>`
+}
+
+/**
+ * Render a complete image block.
+ */
+export function renderImageBlock(
+  payload?: Partial<ImagePayload> | null,
+  options: ImageRenderOptions = {},
+): string {
+  const normalized = normalizeImagePayload(payload)
+
+  if (!normalized) {
+    return '<div class="image-block-invalid" data-block="true" data-block-type="image" contenteditable="false" role="img" aria-label="Invalid image">🖼️ Invalid Image</div>'
+  }
+
+  const controls = options.controls !== false
+  const displayMode = options.displayMode === true || !controls
+  const linkToSource = options.linkToSource !== false
+  const lazy = options.lazy !== false
+
+  const alignment = normalized.alignment ?? 'center'
+  const geometry = computeImageGeometry(normalized)
+  const alt = normalized.alt || 'Image'
+  const caption = normalized.caption?.trim() || ''
+
+  const containerClasses = ['image-block-container', 'my-4', 'relative', 'group']
+  if (alignment === 'left') containerClasses.push('mr-auto')
+  else if (alignment === 'right') containerClasses.push('ml-auto')
+  else if (alignment === 'center') containerClasses.push('mx-auto')
+  else containerClasses.push('w-full')
+
+  const wrapperWidth = normalized.width
+    ? ` data-width="${normalized.width}" style="width: ${normalized.width}px; max-width: 100%"`
+    : geometry.hasFrame
+      ? ' data-width="100%" style="width: 100%; max-width: 100%"'
+      : ''
+
+  const attachmentAttributes = [
+    normalized.attachmentId ? `data-attachment-id="${escapeAttribute(normalized.attachmentId)}"` : '',
+    normalized.storagePath ? `data-storage-path="${escapeAttribute(normalized.storagePath)}"` : '',
+    normalized.mimeType ? `data-mime-type="${escapeAttribute(normalized.mimeType)}"` : '',
+    normalized.sourceType ? `data-source-type="${escapeAttribute(normalized.sourceType)}"` : '',
+    normalized.uploadedAt ? `data-uploaded-at="${escapeAttribute(normalized.uploadedAt)}"` : '',
+    normalized.sizeBytes !== undefined ? `data-size-bytes="${normalized.sizeBytes}"` : '',
+    normalized.linkUrl ? `data-link-url="${escapeAttribute(normalized.linkUrl)}"` : '',
+    normalized.naturalWidth ? `data-natural-width="${normalized.naturalWidth}"` : '',
+    normalized.naturalHeight ? `data-natural-height="${normalized.naturalHeight}"` : '',
+    normalized.crop ? `data-crop="${escapeAttribute(JSON.stringify(normalized.crop))}"` : '',
+    `data-rotation="${geometry.rotation}"`,
+    normalized.flipX ? 'data-flip-x="true"' : '',
+    normalized.flipY ? 'data-flip-y="true"' : '',
+    displayMode ? 'data-image-display="true"' : '',
+    geometry.pendingGeometry ? 'data-image-geometry-pending="true"' : '',
+  ].filter(Boolean).join(' ')
+
+  const encodedPayload = encodeImagePayload(normalized)
+
+  const toolbar = controls ? renderToolbarHtml(alignment) : ''
+  const deleteButton = controls
+    ? `<button type="button" class="image-delete-btn" aria-label="Delete image" title="Delete image" contenteditable="false">${ICONS.trash}</button>`
+    : ''
+  const status = controls
+    ? `<div class="image-block-status" contenteditable="false" role="status" aria-live="polite">
+        <span class="image-block-spinner" aria-hidden="true"></span>
+        <span class="image-block-status-text">Loading image…</span>
+        <button type="button" class="image-retry-btn" contenteditable="false">Retry</button>
+      </div>`
+    : ''
+
+  const containerTextAlign = alignment === 'center' ? 'center' : alignment === 'right' ? 'right' : 'left'
+  return `<div class="${containerClasses.join(' ')}" style="text-align: ${containerTextAlign}" data-block="true" data-block-type="image" data-alignment="${alignment}" data-block-payload="${escapeAttribute(encodedPayload)}" ${attachmentAttributes} role="group" aria-label="${escapeAttribute(alt)}">
+      <div class="image-block-wrapper relative inline-flex flex-col justify-center items-center max-w-full"${wrapperWidth}>
+        <div class="image-block-visual">
+          ${renderVisualHtml(normalized, geometry, alt, { controls, linkToSource, lazy })}
+          ${toolbar}
+          ${deleteButton}
+          ${status}
+        </div>
+        ${caption ? `<div class="image-caption" style="text-align: center" contenteditable="${controls ? 'true' : 'false'}" data-placeholder="Add a caption">${escapeHtml(caption)}</div>` : ''}
+      </div>
+    </div>`
+}
+
+/** Render an image block for read-only contexts (shared notes, exports). */
+export function renderImageBlockForDisplay(
+  payload?: Partial<ImagePayload> | null,
+  options: { linkToSource?: boolean; lazy?: boolean } = {},
+): string {
+  return renderImageBlock(payload, {
+    controls: false,
+    displayMode: true,
+    linkToSource: options.linkToSource !== false,
+    lazy: options.lazy !== false,
+  })
+}
+
+// ─── Parsing ─────────────────────────────────────────────────────────────────
+
+/** Parse an image block element back into a payload (DOM fallback). */
+export function parseImageBlock(el: HTMLElement): ImagePayload | undefined {
+  if (!el || typeof el.querySelector !== 'function') return undefined
+
+  const img = (el.querySelector('.image-block-img') || el.querySelector('img')) as HTMLImageElement | null
+  if (!img) return undefined
+
+  const src = img.getAttribute('src')
+  if (!src) return undefined
+
+  const wrapper = el.querySelector('.image-block-wrapper') as HTMLElement | null
+  let width: number | undefined
+  let widthIsPercent = false
+
+  if (wrapper) {
+    const dataWidth = wrapper.getAttribute('data-width')
+    if (dataWidth) {
+      if (dataWidth.trim().endsWith('%')) {
+        widthIsPercent = true
+      } else {
+        const parsed = parseInt(dataWidth, 10)
+        if (!Number.isNaN(parsed)) width = parsed
       }
     }
-    
-    // Get alignment from container's data attribute
-    const alignment = el.getAttribute('data-alignment') as ImageAlignment | null
-    const attachmentId = el.getAttribute('data-attachment-id') || undefined
-    const storagePath = el.getAttribute('data-storage-path') || undefined
-    const mimeType = el.getAttribute('data-mime-type') || undefined
-    const sourceType = (el.getAttribute('data-source-type') as ImagePayload['sourceType']) || undefined
-    const uploadedAt = el.getAttribute('data-uploaded-at') || undefined
-    const sizeBytesAttr = el.getAttribute('data-size-bytes')
-    const parsedSizeBytes = sizeBytesAttr ? parseInt(sizeBytesAttr, 10) : undefined
-    const sizeBytes = Number.isFinite(parsedSizeBytes) ? parsedSizeBytes : undefined
-    
-    // Get caption if present
-    const captionEl = el.querySelector('.image-caption') as HTMLElement
-    const caption = captionEl?.textContent || undefined
-    
-    // Parse crop data from image styles if present
-    let crop: CropData | undefined = undefined
+    if (width === undefined && !widthIsPercent && wrapper.style.width && !wrapper.style.width.trim().endsWith('%')) {
+      const parsed = parseInt(wrapper.style.width, 10)
+      if (!Number.isNaN(parsed)) width = parsed
+    }
+  }
+
+  const alignment = sanitizeImageAlignment(el.getAttribute('data-alignment'))
+  const rotation = sanitizeImageRotation(el.getAttribute('data-rotation'))
+  const flipX = el.getAttribute('data-flip-x') === 'true'
+  const flipY = el.getAttribute('data-flip-y') === 'true'
+
+  const captionEl = el.querySelector('.image-caption') as HTMLElement | null
+  const caption = captionEl?.textContent?.trim() || undefined
+
+  let crop: CropData | undefined
+  const cropAttr = el.getAttribute('data-crop')
+  if (cropAttr) {
+    try {
+      crop = normalizeCropData(JSON.parse(cropAttr))
+    } catch {
+      crop = undefined
+    }
+  }
+
+  // Legacy crop (object-fit / object-position / padding-bottom) support.
+  if (!crop) {
     const imgStyle = img.getAttribute('style') || ''
     if (imgStyle.includes('object-position')) {
       const posMatch = imgStyle.match(/object-position:\s*([0-9.]+)%\s+([0-9.]+)%/)
       const paddingMatch = imgStyle.match(/padding-bottom:\s*([0-9.]+)%/)
-      
       if (posMatch && paddingMatch) {
-        // These are the crop position values; we need to reconstruct the crop dimensions
-        // For now, store basic crop info (full implementation would need more data)
-        crop = {
+        crop = normalizeCropData({
           x: parseFloat(posMatch[1]),
           y: parseFloat(posMatch[2]),
-          width: 100, // Default to full width
-          height: parseFloat(paddingMatch[1])
-        }
+          width: 100,
+          height: parseFloat(paddingMatch[1]),
+        })
       }
     }
-
-    return {
-      src,
-      alt: img.getAttribute('alt') || undefined,
-      attachmentId,
-      storagePath,
-      mimeType,
-      sizeBytes,
-      sourceType,
-      uploadedAt,
-      width,
-      alignment: alignment || undefined,
-      caption,
-      crop
-
-    }
   }
+
+  const naturalWidth =
+    sanitizeNaturalDimension(el.getAttribute('data-natural-width')) ??
+    sanitizeNaturalDimension(img.getAttribute('width')) ??
+    sanitizeNaturalDimension(img.naturalWidth)
+  const naturalHeight =
+    sanitizeNaturalDimension(el.getAttribute('data-natural-height')) ??
+    sanitizeNaturalDimension(img.getAttribute('height')) ??
+    sanitizeNaturalDimension(img.naturalHeight)
+
+  const linkEl = el.closest('a') as HTMLAnchorElement | null
+  const linkUrl = sanitizeImageLink(el.getAttribute('data-link-url')) ??
+    (linkEl && /^https?:/i.test(linkEl.getAttribute('href') || '') ? linkEl.getAttribute('href') || undefined : undefined)
+
+  const sizeBytesAttr = el.getAttribute('data-size-bytes')
+  const parsedSizeBytes = sizeBytesAttr ? parseInt(sizeBytesAttr, 10) : undefined
+
+  return normalizeImagePayload({
+    src,
+    alt: img.getAttribute('alt') || undefined,
+    attachmentId: el.getAttribute('data-attachment-id') || undefined,
+    storagePath: el.getAttribute('data-storage-path') || undefined,
+    mimeType: el.getAttribute('data-mime-type') || undefined,
+    sourceType: (el.getAttribute('data-source-type') as ImagePayload['sourceType']) || undefined,
+    uploadedAt: el.getAttribute('data-uploaded-at') || undefined,
+    sizeBytes: Number.isFinite(parsedSizeBytes) ? parsedSizeBytes : undefined,
+    width,
+    naturalWidth,
+    naturalHeight,
+    alignment,
+    caption,
+    crop,
+    rotation,
+    flipX,
+    flipY,
+    linkUrl: linkUrl || undefined,
+  })
 }
 
 /**
- * Enter crop mode for an image
+ * Read the canonical payload of an image block. Prefers the JSON attribute and
+ * falls back to parsing the DOM.
  */
-function enterCropMode(container: HTMLElement, onContentChange: () => void) {
-  container.classList.add('cropping')
-  
-  const img = container.querySelector('.image-block-img') as HTMLImageElement
-  const wrapper = container.querySelector('.image-block-wrapper') as HTMLElement
-  
-  if (!img || !wrapper) return
-  
-  // Create crop overlay
-  const overlay = document.createElement('div')
-  overlay.className = 'crop-overlay absolute inset-0 bg-black bg-opacity-50 z-30'
-  overlay.contentEditable = 'false'
-  
-  // Create crop area (initially covers the whole image)
-  const cropArea = document.createElement('div')
-  cropArea.className = 'crop-area absolute border-2 border-white shadow-lg cursor-move'
-  cropArea.style.cssText = 'top: 10%; left: 10%; width: 80%; height: 80%;'
-  cropArea.contentEditable = 'false'
-  
-  // Add crop handles
-  const handles = ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w']
-  handles.forEach(dir => {
-    const handle = document.createElement('div')
-    handle.className = `crop-handle crop-handle-${dir} absolute w-3 h-3 bg-white border-2 border-blue-500 rounded-full`
-    handle.setAttribute('data-direction', dir)
-    handle.contentEditable = 'false'
-    
-    // Position handles
-    if (dir === 'nw') handle.style.cssText = 'top: -6px; left: -6px; cursor: nw-resize;'
-    if (dir === 'ne') handle.style.cssText = 'top: -6px; right: -6px; cursor: ne-resize;'
-    if (dir === 'sw') handle.style.cssText = 'bottom: -6px; left: -6px; cursor: sw-resize;'
-    if (dir === 'se') handle.style.cssText = 'bottom: -6px; right: -6px; cursor: se-resize;'
-    if (dir === 'n') handle.style.cssText = 'top: -6px; left: 50%; transform: translateX(-50%); cursor: n-resize;'
-    if (dir === 's') handle.style.cssText = 'bottom: -6px; left: 50%; transform: translateX(-50%); cursor: s-resize;'
-    if (dir === 'w') handle.style.cssText = 'top: 50%; left: -6px; transform: translateY(-50%); cursor: w-resize;'
-    if (dir === 'e') handle.style.cssText = 'top: 50%; right: -6px; transform: translateY(-50%); cursor: e-resize;'
-    
-    cropArea.appendChild(handle)
-  })
-  
-  // Add action buttons
-  const actions = document.createElement('div')
-  actions.className = 'crop-actions absolute bottom-4 left-1/2 transform -translate-x-1/2 flex gap-2 z-40'
-  actions.contentEditable = 'false'
-  
-  const applyBtn = document.createElement('button')
-  applyBtn.type = 'button'
-  applyBtn.className = 'px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded shadow-lg'
-  applyBtn.textContent = 'Apply'
-  applyBtn.contentEditable = 'false'
-  
-  const cancelBtn = document.createElement('button')
-  cancelBtn.type = 'button'
-  cancelBtn.className = 'px-4 py-2 bg-gray-500 hover:bg-gray-600 text-white rounded shadow-lg'
-  cancelBtn.textContent = 'Cancel'
-  cancelBtn.contentEditable = 'false'
-  
-  actions.appendChild(applyBtn)
-  actions.appendChild(cancelBtn)
-  
-  overlay.appendChild(cropArea)
-  overlay.appendChild(actions)
-  
-  const imageContainer = img.parentElement
-  if (imageContainer) {
-    imageContainer.appendChild(overlay)
-  }
-  
-  // Setup crop area dragging and resizing
-  let isDragging = false
-  let isResizing = false
-  let currentHandle: HTMLElement | null = null
-  let startX = 0
-  let startY = 0
-  let startTop = 0
-  let startLeft = 0
-  let startWidth = 0
-  let startHeight = 0
-  
-  const handleCropPointerDown = (e: PointerEvent) => {
-    const target = e.target as HTMLElement
-    
-    if (target.classList.contains('crop-handle')) {
-      // Resizing
-      isResizing = true
-      currentHandle = target
-      e.stopPropagation()
-    } else if (target === cropArea) {
-      // Dragging
-      isDragging = true
-    } else {
-      return
-    }
-    
-    e.preventDefault()
-    startX = e.clientX
-    startY = e.clientY
-    
-    const rect = cropArea.getBoundingClientRect()
-    const parentRect = cropArea.parentElement!.getBoundingClientRect()
-    
-    startTop = ((rect.top - parentRect.top) / parentRect.height) * 100
-    startLeft = ((rect.left - parentRect.left) / parentRect.width) * 100
-    startWidth = (rect.width / parentRect.width) * 100
-    startHeight = (rect.height / parentRect.height) * 100
-  }
-  
-  const handleCropPointerMove = (e: PointerEvent) => {
-    if (!isDragging && !isResizing) return
-    
-    e.preventDefault()
-    
-    const parentRect = cropArea.parentElement!.getBoundingClientRect()
-    const deltaX = ((e.clientX - startX) / parentRect.width) * 100
-    const deltaY = ((e.clientY - startY) / parentRect.height) * 100
-    
-    if (isDragging) {
-      let newLeft = startLeft + deltaX
-      let newTop = startTop + deltaY
-      
-      // Constrain to parent
-      newLeft = Math.max(0, Math.min(100 - startWidth, newLeft))
-      newTop = Math.max(0, Math.min(100 - startHeight, newTop))
-      
-      cropArea.style.left = `${newLeft}%`
-      cropArea.style.top = `${newTop}%`
-    } else if (isResizing && currentHandle) {
-      const direction = currentHandle.getAttribute('data-direction')
-      let newLeft = startLeft
-      let newTop = startTop
-      let newWidth = startWidth
-      let newHeight = startHeight
-      
-      // Handle resizing based on direction
-      if (direction?.includes('e')) {
-        newWidth = Math.max(10, Math.min(100 - startLeft, startWidth + deltaX))
-      }
-      if (direction?.includes('w')) {
-        const maxDelta = startLeft
-        const constrainedDelta = Math.max(-maxDelta, Math.min(startWidth - 10, deltaX))
-        newLeft = startLeft + constrainedDelta
-        newWidth = startWidth - constrainedDelta
-      }
-      if (direction?.includes('s')) {
-        newHeight = Math.max(10, Math.min(100 - startTop, startHeight + deltaY))
-      }
-      if (direction?.includes('n')) {
-        const maxDelta = startTop
-        const constrainedDelta = Math.max(-maxDelta, Math.min(startHeight - 10, deltaY))
-        newTop = startTop + constrainedDelta
-        newHeight = startHeight - constrainedDelta
-      }
-      
-      cropArea.style.left = `${newLeft}%`
-      cropArea.style.top = `${newTop}%`
-      cropArea.style.width = `${newWidth}%`
-      cropArea.style.height = `${newHeight}%`
+export function readImagePayload(el: HTMLElement): ImagePayload | undefined {
+  const encoded = decodeImagePayload(el.getAttribute('data-block-payload'))
+  const dom = parseImageBlock(el)
 
-    }
-  }
-  
-  const handleCropPointerUp = () => {
-    isDragging = false
-    isResizing = false
-    currentHandle = null
-  }
-  
-  cropArea.addEventListener('pointerdown', handleCropPointerDown)
-  document.addEventListener('pointermove', handleCropPointerMove)
-  document.addEventListener('pointerup', handleCropPointerUp)
-  
-  // Apply crop
-  applyBtn.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    
-    // Get crop coordinates as percentages
-    const rect = cropArea.getBoundingClientRect()
-    const parentRect = cropArea.parentElement!.getBoundingClientRect()
-    
-    const cropData: CropData = {
-      x: ((rect.left - parentRect.left) / parentRect.width) * 100,
-      y: ((rect.top - parentRect.top) / parentRect.height) * 100,
-      width: (rect.width / parentRect.width) * 100,
-      height: (rect.height / parentRect.height) * 100
-    }
-    
-    // Apply crop to image using object-fit
-    img.style.objectFit = 'cover'
-    img.style.objectPosition = `${cropData.x}% ${cropData.y}%`
-    img.style.height = '0'
-    img.style.paddingBottom = `${cropData.height}%`
-    
-    // Store crop data in a data attribute for persistence
-    container.setAttribute('data-crop', JSON.stringify(cropData))
-    
-    exitCropMode(container)
-    onContentChange()
-    
-    // Cleanup
-    document.removeEventListener('pointermove', handleCropPointerMove)
-    document.removeEventListener('pointerup', handleCropPointerUp)
-  })
-  
-  // Cancel crop
-  cancelBtn.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    exitCropMode(container)
-    
-    // Cleanup
-    document.removeEventListener('pointermove', handleCropPointerMove)
-    document.removeEventListener('pointerup', handleCropPointerUp)
+  if (!encoded) return dom
+  if (!dom) return encoded
+
+  // Older releases never rewrote the payload when the user resized/aligned/
+  // cropped an image; the DOM attributes were the only up-to-date state. Prefer
+  // explicitly present DOM attributes so those notes keep their layout.
+  const wrapper = el.querySelector('.image-block-wrapper') as HTMLElement | null
+  const captionEl = el.querySelector('.image-caption')
+  const hasDataWidth = Boolean(wrapper?.getAttribute('data-width'))
+
+  return normalizeImagePayload({
+    ...encoded,
+    ...dom,
+    width: hasDataWidth ? dom.width : encoded.width,
+    alignment: el.hasAttribute('data-alignment') ? dom.alignment : encoded.alignment,
+    crop: el.hasAttribute('data-crop') ? dom.crop : encoded.crop,
+    rotation: el.hasAttribute('data-rotation') ? dom.rotation : encoded.rotation,
+    flipX: dom.flipX || encoded.flipX,
+    flipY: dom.flipY || encoded.flipY,
+    caption: captionEl ? dom.caption : encoded.caption,
+    naturalWidth: dom.naturalWidth ?? encoded.naturalWidth,
+    naturalHeight: dom.naturalHeight ?? encoded.naturalHeight,
+    linkUrl: el.hasAttribute('data-link-url') ? dom.linkUrl : encoded.linkUrl,
+    alt: encoded.alt ?? dom.alt,
+    src: encoded.src ?? dom.src,
   })
 }
-/**
- * Exit crop mode for an image
- */
-function exitCropMode(container: HTMLElement) {
-  container.classList.remove('cropping')
-  
-  const overlay = container.querySelector('.crop-overlay')
-  if (overlay) {
-    overlay.remove()
-  }
-}
+
+// ─── Runtime helpers ─────────────────────────────────────────────────────────
 
 /**
- * Rehydrate image wrapper widths from data-width attributes.
- * Called after sanitizer passes that strip inline styles.
+ * Restore wrapper widths from `data-width` (the DOMPurify pass removes inline
+ * styles). Numeric values are treated as pixels, `%` values as percentages.
  */
 export function rehydrateImageWidths(root: HTMLElement) {
+  if (!root || typeof root.querySelectorAll !== 'function') return
   root.querySelectorAll<HTMLElement>('.image-block-wrapper[data-width]').forEach((wrapper) => {
-    const dw = wrapper.getAttribute('data-width')
-    if (dw) wrapper.style.width = `${dw}px`
+    const value = (wrapper.getAttribute('data-width') || '').trim()
+    if (!value) return
+    if (value.endsWith('%')) {
+      const percent = parseFloat(value)
+      if (Number.isFinite(percent)) wrapper.style.width = `${percent}%`
+      return
+    }
+    const parsed = parseInt(value, 10)
+    if (!Number.isNaN(parsed)) wrapper.style.width = `${parsed}px`
   })
 }
 
-// ─── Resize-handle overlay ──────────────────────────────────────────────────
-// The 8 handles + border outline live in a single fixed-position overlay element
-// that is appended to `document.body`, completely outside the contenteditable
-// tree. It tracks the bounding rect of the currently-hovered image wrapper.
-
-const HANDLE_DIRECTIONS = ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e'] as const
-type HandleDirection = typeof HANDLE_DIRECTIONS[number]
-
-const CURSOR_MAP: Record<HandleDirection, string> = {
-  nw: 'nw-resize', ne: 'ne-resize', sw: 'sw-resize', se: 'se-resize',
-  n: 'n-resize', s: 's-resize', w: 'w-resize', e: 'e-resize',
-}
-
-function createResizeOverlay(): {
-  overlay: HTMLElement
-  handles: Map<HandleDirection, HTMLElement>
-  border: HTMLElement
-} {
-  const overlay = document.createElement('div')
-  overlay.className = 'image-resize-overlay'
-  // Fixed-position wrapper; not inside the editor
-  overlay.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;z-index:9999;'
-
-  // Thin border outline shown around the image while the overlay is visible
-  const border = document.createElement('div')
-  border.className = 'image-resize-border'
-  border.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #65a30d;border-radius:6px;z-index:9998;'
-  overlay.appendChild(border)
-
-  const handles = new Map<HandleDirection, HTMLElement>()
-
-  for (const dir of HANDLE_DIRECTIONS) {
-    const h = document.createElement('div')
-    h.className = `image-resize-handle image-resize-${dir}`
-    h.setAttribute('data-direction', dir)
-    h.style.cssText =
-      `position:fixed;width:12px;height:12px;background:#3b82f6;border:2px solid #fff;` +
-      `border-radius:50%;cursor:${CURSOR_MAP[dir]};pointer-events:auto;z-index:10000;` +
-      `box-shadow:0 1px 3px rgba(0,0,0,0.25);transition:transform 0.1s;`
-    overlay.appendChild(h)
-    handles.set(dir, h)
-  }
-
-  return { overlay, handles, border }
-}
-
-/** Position every handle + the border outline around the given viewport rect. */
-function positionOverlay(
-  rect: DOMRect,
-  handles: Map<HandleDirection, HTMLElement>,
-  border: HTMLElement,
-) {
-  const hw = 6 // half handle width
-  const { left: l, top: t, right: r, bottom: b, width: w, height: h } = rect
-  const cx = l + w / 2
-  const cy = t + h / 2
-
-  const pos: Record<HandleDirection, [number, number]> = {
-    nw: [l, t], ne: [r, t], sw: [l, b], se: [r, b],
-    n: [cx, t], s: [cx, b], w: [l, cy], e: [r, cy],
-  }
-
-  for (const dir of HANDLE_DIRECTIONS) {
-    const el = handles.get(dir)!
-    const [x, y] = pos[dir]
-    el.style.left = `${x - hw}px`
-    el.style.top = `${y - hw}px`
-  }
-
-  border.style.left = `${l - 1}px`
-  border.style.top = `${t - 1}px`
-  border.style.width = `${w + 2}px`
-  border.style.height = `${h + 2}px`
-}
-
 /**
- * Initialize image block interactions (resize, delete, alignment, crop, drag-to-reposition).
- *
- * Resize handles now live in a **fixed-position overlay** appended to `document.body`,
- * completely outside the contenteditable tree. They track the bounding rect of the
- * hovered / active image wrapper, so they are never affected by the editor DOM, the
- * DOMPurify sanitiser, or scroll position issues.
+ * Re-render image blocks in a detached document (shared notes, exports) so
+ * cropped / rotated images and captions are correct even though inline styles
+ * are not part of the stored note HTML.
  */
-export function initializeImageBlockInteractions(editorElement: HTMLElement, onContentChange: () => void) {
-  if (!editorElement) return () => {}
-
-  // Restore style.width from data-width on every init
-  rehydrateImageWidths(editorElement)
-
-  // ─── Overlay setup ─────────────────────────────────────────────────────────
-  const { overlay, handles, border } = createResizeOverlay()
-  document.body.appendChild(overlay)
-
-  let activeContainer: HTMLElement | null = null // the .image-block-container currently showing handles
-
-  const showOverlay = (container: HTMLElement) => {
-    const wrapper = container.querySelector('.image-block-wrapper') as HTMLElement
-    if (!wrapper) return
-    activeContainer = container
-    overlay.style.display = ''
-    const rect = wrapper.getBoundingClientRect()
-    positionOverlay(rect, handles, border)
-  }
-
-  const hideOverlay = () => {
-    if (isResizing) return // don't hide during an active resize drag
-    overlay.style.display = 'none'
-    activeContainer = null
-  }
-
-  /** Refresh overlay position (e.g. during resize or scroll). */
-  const refreshOverlay = () => {
-    if (!activeContainer) return
-    const wrapper = activeContainer.querySelector('.image-block-wrapper') as HTMLElement
-    if (!wrapper) { hideOverlay(); return }
-    const rect = wrapper.getBoundingClientRect()
-    positionOverlay(rect, handles, border)
-  }
-
-  // Show / hide on hover over image blocks inside the editor
-  const handlePointerEnter = (e: PointerEvent) => {
-    if (isResizing || isDraggingImage) return
-    const target = e.target as HTMLElement
-    const container = target.closest?.('.image-block-container') as HTMLElement | null
-    if (container && editorElement.contains(container)) {
-      showOverlay(container)
-    }
-  }
-
-  const handlePointerLeave = (e: PointerEvent) => {
-    if (isResizing) return
-    const target = e.target as HTMLElement
-    const container = target.closest?.('.image-block-container') as HTMLElement | null
-    if (!container || container === activeContainer) {
-      // Check if related target is still inside the same container OR inside the overlay
-      const related = e.relatedTarget as HTMLElement | null
-      if (related && (related.closest?.('.image-block-container') === activeContainer || overlay.contains(related))) return
-      hideOverlay()
-    }
-  }
-
-  // Also hide when the pointer leaves the overlay itself (e.g. user moves away from handles)
-  const handleOverlayLeave = (e: PointerEvent) => {
-    if (isResizing) return
-    const related = e.relatedTarget as HTMLElement | null
-    if (related && related.closest?.('.image-block-container') === activeContainer) return
-    hideOverlay()
-  }
-  overlay.addEventListener('pointerleave', handleOverlayLeave)
-
-  // Keep overlay tracking the image during scroll
-  const handleScroll = () => { refreshOverlay() }
-
-  // ─── Delete ────────────────────────────────────────────────────────────────
-  const handleDelete = (e: MouseEvent) => {
-    const target = e.target as HTMLElement
-    const deleteBtn = target.closest('.image-delete-btn')
-    if (!deleteBtn) return
-
-    e.preventDefault()
-    e.stopPropagation()
-
-    const container = deleteBtn.closest('.image-block-container')
-    if (container) {
-      const nextElement = container.nextElementSibling
-      hideOverlay()
-      container.remove()
-
-      if (!nextElement) {
-        const paragraph = document.createElement('p')
-        paragraph.appendChild(document.createElement('br'))
-        editorElement.appendChild(paragraph)
-      }
-
-      onContentChange()
-    }
-  }
-
-  // ─── Alignment ─────────────────────────────────────────────────────────────
-  const handleAlignment = (e: MouseEvent) => {
-    const target = e.target as HTMLElement
-    const alignBtn = target.closest('.image-align-btn') as HTMLElement
-    if (!alignBtn) return
-
-    e.preventDefault()
-    e.stopPropagation()
-
-    const newAlignment = alignBtn.getAttribute('data-align') as ImageAlignment
-    const container = alignBtn.closest('.image-block-container') as HTMLElement
-
-    if (container && newAlignment) {
-      container.setAttribute('data-alignment', newAlignment)
-      container.classList.remove('mr-auto', 'ml-auto', 'mx-auto', 'w-full')
-
-      if (newAlignment === 'left') {
-        container.classList.add('mr-auto')
-      } else if (newAlignment === 'right') {
-        container.classList.add('ml-auto')
-      } else if (newAlignment === 'center') {
-        container.classList.add('mx-auto')
-      } else if (newAlignment === 'full') {
-        container.classList.add('w-full')
-        const wrapper = container.querySelector('.image-block-wrapper') as HTMLElement
-        if (wrapper) wrapper.style.width = '100%'
-      }
-
-      // Re-position the overlay after the layout shift
-      requestAnimationFrame(() => refreshOverlay())
-      onContentChange()
-    }
-  }
-
-  // ─── Crop ──────────────────────────────────────────────────────────────────
-  const handleCropToggle = (e: MouseEvent) => {
-    const target = e.target as HTMLElement
-    const cropBtn = target.closest('.image-crop-btn')
-    if (!cropBtn) return
-
-    e.preventDefault()
-    e.stopPropagation()
-
-    const container = cropBtn.closest('.image-block-container') as HTMLElement
-    if (container) {
-      if (container.classList.contains('cropping')) {
-        exitCropMode(container)
-      } else {
-        hideOverlay()
-        enterCropMode(container, onContentChange)
-      }
-    }
-  }
-
-  // ─── Resize (overlay-based) ────────────────────────────────────────────────
-  let isResizing = false
-  let resizeHandle: HTMLElement | null = null
-  let resizeContainer: HTMLElement | null = null
-  let resizeWrapper: HTMLElement | null = null
-  let startX = 0
-  let startY = 0
-  let startWidth = 0
-  let startHeight = 0
-  let aspectRatio = 1
-  let resizeTooltip: HTMLElement | null = null
-
-  const removeResizeTooltip = () => {
-    resizeTooltip?.remove()
-    resizeTooltip = null
-  }
-
-  const updateResizeTooltip = (w: number, h: number) => {
-    if (!resizeTooltip) {
-      resizeTooltip = document.createElement('div')
-      resizeTooltip.className = 'image-resize-tooltip'
-      document.body.appendChild(resizeTooltip)
-    }
-    if (!resizeWrapper) return
-    const rect = resizeWrapper.getBoundingClientRect()
-    resizeTooltip.textContent = `${Math.round(w)} × ${Math.round(h)} px`
-    resizeTooltip.style.left = `${rect.left + rect.width / 2}px`
-    resizeTooltip.style.top = `${rect.top - 28}px`
-  }
-
-  const handleResizePointerMove = (e: PointerEvent) => {
-    if (!isResizing || !resizeHandle || !resizeWrapper) return
-    e.preventDefault()
-
-    const direction = resizeHandle.getAttribute('data-direction') as HandleDirection
-    const deltaX = e.clientX - startX
-    const deltaY = e.clientY - startY
-    const freeResize = e.shiftKey
-
-    let newWidth = startWidth
-    let newHeight = startHeight
-
-    switch (direction) {
-      case 'se': case 'e':
-        newWidth = Math.max(MIN_IMAGE_SIZE, startWidth + deltaX)
-        newHeight = freeResize ? startHeight : newWidth / aspectRatio
-        break
-      case 'sw': case 'w':
-        newWidth = Math.max(MIN_IMAGE_SIZE, startWidth - deltaX)
-        newHeight = freeResize ? startHeight : newWidth / aspectRatio
-        break
-      case 'ne':
-        newWidth = Math.max(MIN_IMAGE_SIZE, startWidth + deltaX)
-        newHeight = freeResize ? startHeight : newWidth / aspectRatio
-        break
-      case 'nw':
-        newWidth = Math.max(MIN_IMAGE_SIZE, startWidth - deltaX)
-        newHeight = freeResize ? startHeight : newWidth / aspectRatio
-        break
-      case 's':
-        newHeight = Math.max(MIN_IMAGE_SIZE, startHeight + deltaY)
-        newWidth = freeResize ? startWidth : newHeight * aspectRatio
-        break
-      case 'n':
-        newHeight = Math.max(MIN_IMAGE_SIZE, startHeight - deltaY)
-        newWidth = freeResize ? startWidth : newHeight * aspectRatio
-        break
-    }
-
-    newWidth = Math.min(newWidth, MAX_IMAGE_SIZE)
-    newHeight = Math.min(newHeight, MAX_IMAGE_SIZE)
-
-    resizeWrapper.style.width = `${newWidth}px`
-    refreshOverlay()
-    updateResizeTooltip(newWidth, newHeight)
-  }
-
-  const handleResizePointerUp = () => {
-    if (!isResizing) return
-    isResizing = false
-
-    if (resizeContainer && resizeWrapper) {
-      resizeContainer.classList.remove('resizing')
-      const finalWidth = parseFloat(resizeWrapper.style.width) || startWidth
-      resizeWrapper.setAttribute('data-width', String(Math.round(finalWidth)))
-      onContentChange()
-    }
-
-    document.body.style.cursor = ''
-    removeResizeTooltip()
-
-    document.removeEventListener('pointermove', handleResizePointerMove)
-    document.removeEventListener('pointerup', handleResizePointerUp)
-
-    resizeHandle = null
-    resizeContainer = null
-    resizeWrapper = null
-
-    // Re-show overlay at final position
-    if (activeContainer) refreshOverlay()
-  }
-
-  // Pointer-down on any overlay handle starts a resize
-  const handleResizePointerDown = (e: PointerEvent) => {
-    const target = e.target as HTMLElement
-    if (!target.classList.contains('image-resize-handle')) return
-    if (e.button !== 0 || !activeContainer) return
-
-    e.preventDefault()
-    e.stopPropagation()
-
-    resizeHandle = target
-    resizeContainer = activeContainer
-    resizeWrapper = activeContainer.querySelector('.image-block-wrapper') as HTMLElement
-    if (!resizeWrapper) return
-
-    const img = resizeWrapper.querySelector('img') as HTMLImageElement
-    if (!img) return
-
-    isResizing = true
-    const rect = resizeWrapper.getBoundingClientRect()
-    startWidth = rect.width
-    startHeight = rect.height
-
-    if (img.naturalWidth && img.naturalHeight) {
-      aspectRatio = img.naturalWidth / img.naturalHeight
-    } else {
-      const imgRect = img.getBoundingClientRect()
-      aspectRatio = imgRect.width > 0 && imgRect.height > 0 ? imgRect.width / imgRect.height : 1
-    }
-
-    startX = e.clientX
-    startY = e.clientY
-
-    resizeContainer.classList.add('resizing')
-    document.body.style.cursor = target.style.cursor
-
-    document.addEventListener('pointermove', handleResizePointerMove)
-    document.addEventListener('pointerup', handleResizePointerUp)
-
-    target.setPointerCapture(e.pointerId)
-  }
-
-  // Attach pointerdown to every handle in the overlay
-  handles.forEach((h) => {
-    h.addEventListener('pointerdown', handleResizePointerDown)
-  })
-
-  // ─── Drag-to-reposition ────────────────────────────────────────────────────
-  const NON_DRAG_SELECTORS = [
-    '.image-resize-handle',
-    '.image-delete-btn',
-    '.image-align-btn',
-    '.image-crop-btn',
-    '.image-caption',
-    '.crop-overlay',
-  ]
-
-  let isDraggingImage = false
-  let dragContainer: HTMLElement | null = null
-  let dragGhost: HTMLElement | null = null
-  let dragCaret: HTMLElement | null = null
-  let dragStartX = 0
-  let dragStartY = 0
-  let dragPointerMoved = false
-  const DRAG_THRESHOLD = 6
-
-  const removeImageDragUI = () => {
-    dragGhost?.remove()
-    dragGhost = null
-    dragCaret?.remove()
-    dragCaret = null
-    dragContainer?.removeAttribute('data-dragging')
-    document.documentElement.style.removeProperty('cursor')
-  }
-
-  const caretRangeAt = (x: number, y: number): Range | null => {
-    if (typeof (document as any).caretRangeFromPoint === 'function') {
-      return (document as any).caretRangeFromPoint(x, y) as Range | null
-    }
-    if (typeof (document as any).caretPositionFromPoint === 'function') {
-      const pos = (document as any).caretPositionFromPoint(x, y)
-      if (!pos) return null
-      const r = document.createRange()
-      r.setStart(pos.offsetNode, pos.offset)
-      return r
-    }
-    return null
-  }
-
-  const updateDropCaret = (x: number, y: number) => {
-    if (!dragCaret) return
-    const range = caretRangeAt(x, y)
-    if (!range) return
-    const rects = range.getClientRects()
-    if (rects.length === 0) return
-    const rect = rects[0]
-    dragCaret.style.left = `${rect.left + window.scrollX}px`
-    dragCaret.style.top = `${rect.top + window.scrollY}px`
-    dragCaret.style.height = `${Math.max(rect.height, 16)}px`
-  }
-
-  const handleImagePointerMove = (e: PointerEvent) => {
-    if (!isDraggingImage || !dragContainer) return
-
-    const dx = e.clientX - dragStartX
-    const dy = e.clientY - dragStartY
-    if (!dragPointerMoved && Math.sqrt(dx * dx + dy * dy) < DRAG_THRESHOLD) return
-
-    dragPointerMoved = true
-
-    if (!dragGhost) {
-      dragGhost = document.createElement('div')
-      dragGhost.className = 'image-drag-ghost'
-      dragGhost.style.cssText =
-        'position:fixed;pointer-events:none;z-index:9999;opacity:0.6;' +
-        'box-shadow:0 4px 12px rgba(0,0,0,0.25);border-radius:4px;' +
-        'transform:rotate(-1deg) scale(0.95);'
-
-      const img = dragContainer.querySelector('.image-block-img') as HTMLImageElement
-      if (img) {
-        const ghostImg = img.cloneNode() as HTMLImageElement
-        ghostImg.style.cssText =
-          'display:block;max-width:160px;max-height:120px;object-fit:cover;border-radius:4px;'
-        dragGhost.appendChild(ghostImg)
-      }
-      document.body.appendChild(dragGhost)
-
-      dragCaret = document.createElement('div')
-      dragCaret.className = 'image-drop-caret'
-      document.body.appendChild(dragCaret)
-
-      dragContainer.setAttribute('data-dragging', 'true')
-      document.documentElement.style.cursor = 'grabbing'
-      hideOverlay()
-    }
-
-    dragGhost.style.left = `${e.clientX + 14}px`
-    dragGhost.style.top = `${e.clientY - 20}px`
-    updateDropCaret(e.clientX, e.clientY)
-  }
-
-  const handleImagePointerUp = (e: PointerEvent) => {
-    if (!isDraggingImage) return
-
-    if (dragPointerMoved && dragContainer) {
-      const range = caretRangeAt(e.clientX, e.clientY)
-      if (range && !dragContainer.contains(range.startContainer)) {
-        range.insertNode(dragContainer)
-
-        const next = dragContainer.nextSibling
-        if (!next || (next.nodeType === Node.TEXT_NODE && (next as Text).data.trim() === '')) {
-          const p = document.createElement('p')
-          p.appendChild(document.createElement('br'))
-          dragContainer.parentNode?.insertBefore(p, dragContainer.nextSibling)
-        }
-
-        onContentChange()
+export function rehydrateImageBlocksForDisplay(
+  root: ParentNode,
+  options: { linkToSource?: boolean; lazy?: boolean } = {},
+): void {
+  if (!root || typeof (root as ParentNode).querySelectorAll !== 'function') return
+
+  const blocks = Array.from(root.querySelectorAll<HTMLElement>('[data-block-type="image"]'))
+  const ownerDocument = root.ownerDocument ?? (typeof document !== 'undefined' ? document : undefined)
+
+  for (const block of blocks) {
+    const payload = readImagePayload(block)
+    if (payload && ownerDocument) {
+      const temp = ownerDocument.createElement('div')
+      temp.innerHTML = renderImageBlockForDisplay(payload, options)
+      const fresh = temp.firstElementChild as HTMLElement | null
+      if (fresh) {
+        block.replaceWith(fresh)
+        continue
       }
     }
 
-    removeImageDragUI()
-    isDraggingImage = false
-    dragContainer = null
-    dragPointerMoved = false
-
-    document.removeEventListener('pointermove', handleImagePointerMove)
-    document.removeEventListener('pointerup', handleImagePointerUp)
-  }
-
-  const handleImagePointerDown = (e: PointerEvent) => {
-    if (e.button !== 0) return
-    if (isResizing) return
-
-    const target = e.target as HTMLElement
-    if (!target.closest('.image-block-container')) return
-    if (NON_DRAG_SELECTORS.some((sel) => target.closest(sel) !== null)) return
-
-    const container = target.closest('.image-block-container') as HTMLElement
-    if (!container) return
-
-    isDraggingImage = true
-    dragContainer = container
-    dragStartX = e.clientX
-    dragStartY = e.clientY
-    dragPointerMoved = false
-
-    document.addEventListener('pointermove', handleImagePointerMove)
-    document.addEventListener('pointerup', handleImagePointerUp)
-  }
-
-  // ─── Attach listeners ─────────────────────────────────────────────────────
-  editorElement.addEventListener('click', handleDelete, true)
-  editorElement.addEventListener('click', handleAlignment, true)
-  editorElement.addEventListener('click', handleCropToggle, true)
-  editorElement.addEventListener('pointerenter', handlePointerEnter, true)
-  editorElement.addEventListener('pointerleave', handlePointerLeave, true)
-  editorElement.addEventListener('pointerdown', handleImagePointerDown, true)
-  editorElement.addEventListener('scroll', handleScroll, true)
-  window.addEventListener('scroll', handleScroll, true)
-  window.addEventListener('resize', handleScroll)
-
-  // Start hidden
-  overlay.style.display = 'none'
-
-  // ─── Cleanup ───────────────────────────────────────────────────────────────
-  return () => {
-    editorElement.removeEventListener('click', handleDelete, true)
-    editorElement.removeEventListener('click', handleAlignment, true)
-    editorElement.removeEventListener('click', handleCropToggle, true)
-    editorElement.removeEventListener('pointerenter', handlePointerEnter, true)
-    editorElement.removeEventListener('pointerleave', handlePointerLeave, true)
-    editorElement.removeEventListener('pointerdown', handleImagePointerDown, true)
-    editorElement.removeEventListener('scroll', handleScroll, true)
-    window.removeEventListener('scroll', handleScroll, true)
-    window.removeEventListener('resize', handleScroll)
-    overlay.removeEventListener('pointerleave', handleOverlayLeave)
-
-    document.removeEventListener('pointermove', handleResizePointerMove)
-    document.removeEventListener('pointerup', handleResizePointerUp)
-    document.removeEventListener('pointermove', handleImagePointerMove)
-    document.removeEventListener('pointerup', handleImagePointerUp)
-
-    removeImageDragUI()
-    removeResizeTooltip()
-    overlay.remove()
+    // Even without a payload, make sure read-only surfaces never expose editing
+    // controls that belong to the editor.
+    block.querySelectorAll('.image-toolbar, .image-delete-btn, .image-block-status').forEach((node) => node.remove())
+    block.setAttribute('data-image-display', 'true')
   }
 }
 
+export const imageBlock: CustomBlockDescriptor = {
+  type: 'image',
+  render: (payload?: ImagePayload) => renderImageBlock(payload),
+  parse: (el: HTMLElement) => parseImageBlock(el),
+}
+
 /**
- * Helper function to create image HTML
+ * Helper used by the slash command / insertion flows.
  */
 export function createImageHTML(src: string, alt?: string, width?: number, height?: number): string {
-  const payload: ImagePayload = {
-    src,
-    alt,
-    width,
-    height
-  }
-  
-  return imageBlock.render(payload)
+  return renderImageBlock({ src, alt, width, height })
 }
