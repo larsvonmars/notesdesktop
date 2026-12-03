@@ -113,17 +113,17 @@
   --focus-ring-width:  2px;
   --focus-ring-offset: 2px;
 
-  /* ---- Shell geometry ---- */
-  --rail-width:      64px;
-  --library-width:   296px;
+  /* ---- Shell geometry ----
+     One navigation surface: the Navigator. There is no icon rail and no
+     full-width top bar; each view owns a single page header inside its
+     content column. */
+  --navigator-width: 288px;
   --list-width:      320px;
   --details-width:   296px;
-  --topbar-height:   56px;
+  --page-header-height: 64px;
   --mobile-bar-height: 60px;
 
   /* ---- Legacy aliases ---- */
-  --sidebar-width:     296px;
-  --sidebar-collapsed: 64px;
   --alpine-gradient-from: var(--background);
   --alpine-gradient-to:   var(--background);
 

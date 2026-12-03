@@ -4,15 +4,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
-  Clock3,
+  CalendarPlus,
   Columns3,
+  Layers,
+  LayoutDashboard,
   List,
   ListTodo,
-  Menu,
   Plus,
+  Repeat,
+  Settings2,
   Star,
+  Wand2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import SectionTabs, { type SectionTabItem } from '@/components/shell/SectionTabs'
 import { useToast } from '@/components/ToastProvider'
 import type { NoteSummary } from '@/lib/notes'
 import { getProjects, type Project } from '@/lib/projects'
@@ -62,10 +67,7 @@ import CalendarView from './planner/CalendarView'
 import EventFormModal from './planner/EventFormModal'
 import OverviewView from './planner/OverviewView'
 import { PlannerToolbar, ToolbarSelect } from './planner/PlannerUi'
-import PlannerSidebar, {
-  PlannerSidebarDrawer,
-  type PlannerSection,
-} from './planner/PlannerSidebar'
+import type { PlannerSection } from '@/lib/planner/sections'
 import PlannerSettingsView from './planner/PlannerSettingsView'
 import ProjectsView from './planner/ProjectsView'
 import SmartPlannerView from './planner/SmartPlannerView'
@@ -77,7 +79,6 @@ import TimetableView from './planner/TimetableView'
 
 type TaskMode = 'list' | 'board'
 
-const SIDEBAR_STORAGE_KEY = 'planner:sidebar-collapsed'
 const SECTION_STORAGE_KEY = 'planner:section'
 
 /** Bound network calls so the planner never sits on a skeleton indefinitely. */
@@ -157,9 +158,6 @@ export interface TasksViewProps {
   onSectionRequestConsumed?: () => void
   newTaskSignal?: number
   newEventSignal?: number
-  /** Open the section drawer from the shared top bar (compact layouts). */
-  openNavSignal?: number
-  onOpenNavSignalConsumed?: () => void
   onNewTaskSignalConsumed?: () => void
   onNewEventSignalConsumed?: () => void
   /** Open the task detail panel for this task (e.g. from a Chat tool result). */
@@ -168,7 +166,7 @@ export interface TasksViewProps {
   /** Open a calendar event's detail panel (e.g. from a Chat tool result). */
   focusEventId?: string | null
   onFocusEventConsumed?: () => void
-  /** Notifies the shell so breadcrumbs can mirror the active section. */
+  /** Notifies the shell so the active planner section stays in sync. */
   onSectionChange?: (section: PlannerSection) => void
 }
 
@@ -183,8 +181,6 @@ export default function TasksView({
   onSectionRequestConsumed,
   newTaskSignal = 0,
   newEventSignal = 0,
-  openNavSignal = 0,
-  onOpenNavSignalConsumed,
   onNewTaskSignalConsumed,
   onNewEventSignalConsumed,
   focusTaskId,
@@ -252,15 +248,6 @@ export default function TasksView({
   const [eventDefaultRecurring, setEventDefaultRecurring] = useState(false)
 
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null)
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    if (typeof window === 'undefined') return false
-    try {
-      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'
-    } catch {
-      return false
-    }
-  })
 
   const notifiedRef = useRef<Set<string>>(new Set())
 
@@ -442,18 +429,6 @@ export default function TasksView({
     }
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
-  }, [])
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((current) => {
-      const next = !current
-      try {
-        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0')
-      } catch {
-        // ignore
-      }
-      return next
-    })
   }, [])
 
   const refreshPatterns = useCallback(async () => {
@@ -815,26 +790,13 @@ export default function TasksView({
     setEventModalOpen(true)
   }, [])
 
-  // External section navigation (command palette, breadcrumbs). Consume the
+  // External section navigation (command palette, deep links). Consume the
   // request immediately so the same section can be requested again later.
   useEffect(() => {
     if (!sectionRequest) return
     setSection(sectionRequest)
     onSectionRequestConsumed?.()
   }, [onSectionRequestConsumed, sectionRequest])
-
-  // Compact top bar "Sections": open the same drawer the in-page button uses.
-  const consumedNavSignalRef = useRef(0)
-  useEffect(() => {
-    if (!openNavSignal) {
-      consumedNavSignalRef.current = 0
-      return
-    }
-    if (openNavSignal === consumedNavSignalRef.current) return
-    consumedNavSignalRef.current = openNavSignal
-    onOpenNavSignalConsumed?.()
-    setMobileNavOpen(true)
-  }, [onOpenNavSignalConsumed, openNavSignal])
 
   // Top-bar "New task" / "New event": open the form and acknowledge the
   // one-shot signal so remounting the view later does not reopen it.
@@ -1043,66 +1005,30 @@ export default function TasksView({
 
   const starredTasks = useMemo(() => tasks.filter((task) => task.is_starred), [tasks])
 
-  const sidebarCounts = useMemo(() => {
-    const now = new Date()
-    const todayStart = getStartOfDay(now)
-    const projectIdsWithTasks = new Set(
-      tasks.filter((task) => task.project_id && !task.is_archived).map((task) => task.project_id),
-    )
-    const activePlan = plans.find((plan) => plan.status === 'active') ?? null
-    const planProgress =
-      activePlan && activePlan.items.length > 0
-        ? Math.round(
-            (activePlan.items.filter(
-              (item) => item.status === 'completed' || item.status === 'skipped',
-            ).length /
-              activePlan.items.length) *
-              100,
-          )
-        : activePlan
-          ? 0
-          : null
 
-    return {
-      open: openTasks.length,
-      starred: tasks.filter((task) => task.is_starred && isTaskOpen(task)).length,
-      projects: localProjects.filter((project) => projectIdsWithTasks.has(project.id)).length,
-      upcomingEvents: upcomingExpandedEvents.length,
-      overdue: openTasks.filter(
-        (task) => task.due_date && new Date(task.due_date).getTime() < todayStart.getTime(),
-      ).length,
-      dueToday: openTasks.filter(
-        (task) => task.due_date && isSameDay(new Date(task.due_date), now),
-      ).length,
-      freeHours: Math.round(availableMinutes / 60),
-      activePlanProgress: planProgress,
-    }
-  }, [openTasks, tasks, localProjects, upcomingExpandedEvents, plans, availableMinutes])
+  const plannerTabs: SectionTabItem<PlannerSection>[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'tasks', label: 'Tasks', icon: ListTodo, badge: headerCounts.open || null },
+    { id: 'starred', label: 'Starred', icon: Star },
+    { id: 'projects', label: 'Projects', icon: Layers },
+    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { id: 'timetable', label: 'Timetable', icon: Repeat },
+    { id: 'plan', label: 'Smart plan', icon: Wand2 },
+    { id: 'settings', label: 'Settings', icon: Settings2 },
+  ]
 
   return (
-    <div className="planner-shell flex h-full min-h-0">
-      <PlannerSidebar
-        className="hidden lg:flex"
-        activeSection={section}
-        counts={sidebarCounts}
-        collapsed={sidebarCollapsed}
-        onToggleCollapsed={toggleSidebar}
-        onSelect={setSection}
-        onNewTask={() => openNewTask()}
-        onNewEvent={() => openNewEvent()}
-      />
-
-      <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
-        <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+    <div className="h-full min-h-0 overflow-y-auto scroll-thin">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:pb-12">
         <header className="animate-rise-in">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+              <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
                 Planner
-                <span aria-hidden className="h-px w-6 bg-[var(--border-strong)]" />
+                <span aria-hidden="true" className="h-px w-5 bg-border-strong" />
                 <span className="normal-case tracking-normal text-foreground/70">{todayLabel}</span>
               </p>
-              <h1 className="mt-1.5 font-display text-[28px] font-semibold tracking-[-0.02em] text-foreground sm:text-3xl">
+              <h1 className="mt-1.5 font-display text-[26px] font-semibold tracking-[-0.02em] text-foreground sm:text-[30px]">
                 {sectionMeta.title}
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">
@@ -1111,42 +1037,43 @@ export default function TasksView({
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {/* Primary creation actions live in the shared top bar; the
-                  mobile section switcher stays here so it is always at hand. */}
               <Button
                 type="button"
                 variant="secondary"
                 size="md"
-                icon={Menu}
-                className="h-11 sm:h-9 lg:hidden"
-                onClick={() => setMobileNavOpen(true)}
-                aria-label="Open planner navigation"
-                title="Sections"
-              />
+                icon={CalendarPlus}
+                onClick={() => openNewEvent()}
+              >
+                New event
+              </Button>
+              <Button type="button" variant="primary" size="md" icon={Plus} onClick={() => openNewTask()}>
+                New task
+              </Button>
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-foreground">
-              <ListTodo size={11} className="text-[var(--hue-sky)]" />
+          <SectionTabs
+            label="Planner sections"
+            items={plannerTabs}
+            value={section}
+            onChange={setSection}
+            className="mt-4"
+          />
+
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
+            <span>
               {headerCounts.open} open {headerCounts.open === 1 ? 'task' : 'tasks'}
             </span>
-            {headerCounts.overdue > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-transparent bg-[var(--danger-light)] px-2.5 py-1 text-[11px] font-semibold text-danger">
-                <AlertTriangle size={11} />
+            {headerCounts.overdue > 0 ? (
+              <span className="inline-flex items-center gap-1 font-medium text-danger">
+                <AlertTriangle size={12} aria-hidden="true" />
                 {headerCounts.overdue} overdue
               </span>
-            )}
-            {headerCounts.events > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-foreground">
-                <CalendarDays size={11} className="text-[var(--hue-mint)]" />
-                {headerCounts.events} {headerCounts.events === 1 ? 'event' : 'events'}
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-foreground">
-              <Clock3 size={11} className="text-accent" />
-              {Math.round(availableMinutes / 60)}h free today
+            ) : null}
+            <span>
+              {headerCounts.events} {headerCounts.events === 1 ? 'event' : 'events'} this week
             </span>
+            <span>{Math.round(availableMinutes / 60)}h free today</span>
           </div>
         </header>
 
@@ -1395,17 +1322,7 @@ export default function TasksView({
           </div>
         )}
         </div>
-      </div>
 
-      <PlannerSidebarDrawer
-        open={mobileNavOpen}
-        onClose={() => setMobileNavOpen(false)}
-        activeSection={section}
-        counts={sidebarCounts}
-        onSelect={setSection}
-        onNewTask={() => openNewTask()}
-        onNewEvent={() => openNewEvent()}
-      />
 
       <TaskFormModal
         isOpen={taskModalOpen}

@@ -35,8 +35,9 @@ interface ChatSidebarContentProps extends Omit<ChatSidebarProps, 'className'> {
 const RAIL_LIMIT = 8
 
 /**
- * Right-hand chat history sidebar, mirroring the Planner and Learn sidebars:
- * collapsible on desktop, a slide-over drawer on smaller screens.
+ * Chat history surfaces. `ChatSidebarDrawer` is the slide-over opened from the
+ * chat header; the standalone `ChatSidebar` column is kept for reuse but is no
+ * longer mounted by the chat view.
  */
 export default function ChatSidebar({
   collapsed = false,

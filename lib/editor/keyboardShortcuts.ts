@@ -244,12 +244,12 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   },
   {
     keys: ['⌘\\', 'Ctrl+\\'],
-    description: 'Show or hide the library sidebar',
+    description: 'Show or hide the navigator',
     category: 'navigation'
   },
   {
     keys: ['⇧⌘D', 'Ctrl+Shift+D'],
-    description: 'Show or hide the details inspector',
+    description: 'Show or hide note details',
     category: 'navigation'
   },
   // Editor navigation shortcuts

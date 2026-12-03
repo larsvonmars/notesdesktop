@@ -1685,7 +1685,7 @@ export default function SidebarTree({
       <div className="flex h-full w-full flex-col overflow-hidden">
         {/* ==== Workspace header ==== */}
         {showHeader && (
-          <div className="flex h-[var(--topbar-height,56px)] shrink-0 items-center gap-2 px-3">
+          <div className="flex h-14 shrink-0 items-center gap-2 px-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
                 MindViz Notes
@@ -1715,8 +1715,8 @@ export default function SidebarTree({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search…"
-                aria-label="Search library"
+                placeholder="Filter library…"
+                aria-label="Filter library"
                 className="glass-input h-8 pl-8 pr-12 text-[13px]"
               />
               {searchQuery ? (

@@ -5,17 +5,18 @@ import type { WorkspaceView } from '@/lib/workspace/types'
 /**
  * Single source of truth for workspace view metadata.
  *
- * The rail, the mobile tab bar, the top bar and the keyboard shortcut help all
- * read labels/icons/shortcuts from here so navigation stays consistent.
+ * The Navigator's workspace switcher, the mobile tab bar, the command palette
+ * and the keyboard shortcut help all read labels/icons/shortcuts from here so
+ * navigation stays consistent.
  *
- * Information architecture (v2):
- *   - Primary destinations are the five workspaces shown on the rail:
- *     Home, Notes, Planner, Learn and Chat.
- *   - Files is deliberately a *secondary* destination: it is a full-page
- *     utility opened from the overflow menu, the mobile More sheet, the command
- *     palette and the editor, but it does not own a permanent rail slot. This
- *     keeps the left navigation spine focused on where work happens.
- *   - The project dashboard has no rail slot; it is opened from the library.
+ * Information architecture (v3 — one navigation surface):
+ *   - Primary destinations: Home, Notes, Planner, Learn and Chat. They are
+ *     listed by the workspace switcher; only four get a phone tab because
+ *     Chat is reachable from the Menu drawer.
+ *   - Files is a secondary utility opened from the switcher, the palette and
+ *     the editor.
+ *   - There is no permanent icon rail and no top navigation bar. Each view's
+ *     sections live in its own page header (SectionTabs).
  */
 export interface ViewNavigationItem {
   /** Stable id used by components and tests. */
@@ -27,11 +28,11 @@ export interface ViewNavigationItem {
   /** Digit shown with the platform modifier (⌘1 / Ctrl+1). `null` = none. */
   shortcut: string | null
   description: string
-  /** Whether this destination owns a permanent place on the rail. */
+  /** Whether this destination is a primary workspace. */
   primary: boolean
 }
 
-/** Primary destinations shown in the desktop rail, in order. */
+/** Primary workspaces listed by the navigator's switcher, in order. */
 export const RAIL_DESTINATIONS: readonly ViewNavigationItem[] = [
   {
     id: 'home',
@@ -82,8 +83,7 @@ export const RAIL_DESTINATIONS: readonly ViewNavigationItem[] = [
 
 /**
  * Secondary destinations. They keep their keyboard shortcuts and appear in the
- * top-bar overflow, the mobile More sheet and the command palette, but not on
- * the permanent rail.
+ * navigator's switcher and the command palette.
  */
 export const SECONDARY_DESTINATIONS: readonly ViewNavigationItem[] = [
   {
@@ -109,19 +109,13 @@ export const PROJECTS_VIEW: ViewNavigationItem = {
 }
 
 /**
- * Destinations shown in the mobile bottom tab bar (search + more are actions).
- * Primary work spaces get a tab; Chat/Files live in the More sheet because a
- * phone can comfortably fit four tabs plus the More trigger.
+ * Destinations shown in the mobile bottom tab bar (Home, Notes, Planner,
+ * Learn). The fifth control opens the Navigator drawer, which contains Chat,
+ * Files, search and account actions.
  */
 export const MOBILE_TAB_DESTINATIONS: readonly ViewNavigationItem[] = RAIL_DESTINATIONS.filter(
   (item) => item.id !== 'chat',
 )
-
-/** Everything the More sheet and the command palette can navigate to. */
-export const SECONDARY_MOBILE_DESTINATIONS: readonly ViewNavigationItem[] = [
-  ...SECONDARY_DESTINATIONS,
-  ...RAIL_DESTINATIONS.filter((item) => item.id === 'chat'),
-]
 
 /** Every view that participates in navigation metadata. */
 export const ALL_VIEW_NAVIGATION: readonly ViewNavigationItem[] = [

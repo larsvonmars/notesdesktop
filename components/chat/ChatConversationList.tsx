@@ -31,7 +31,7 @@ function bucketFor(iso: string): string {
   return 'Earlier'
 }
 
-/** Conversation history list for the Chat sidebar. */
+/** Conversation history list for the chat drawer. */
 export default function ChatConversationList({
   conversations,
   currentId,

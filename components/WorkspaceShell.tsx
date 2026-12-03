@@ -14,7 +14,7 @@ const NoteEditor = dynamic(() => import('@/components/NoteEditor'), {
 })
 import HomeDashboard from '@/components/HomeDashboard'
 import TasksView from '@/components/TasksView'
-import { PLANNER_SECTION_LABELS, type PlannerSection } from '@/components/planner/PlannerSidebar'
+import type { PlannerSection } from '@/lib/planner/sections'
 import FileExplorerModal from '@/components/FileExplorerModal'
 import ProjectDashboard from '@/components/ProjectDashboard'
 // The chat view brings the markdown renderer + tool cards; load it on demand.
@@ -30,7 +30,6 @@ const LearnView = dynamic(() => import('@/components/learn/LearnView'), {
 import ArchivedProjectsModal from '@/components/ArchivedProjectsModal'
 import NewProjectModal from '@/components/NewProjectModal'
 import {
-  FileEdit,
   FileText,
   PenTool,
   Network,
@@ -38,35 +37,14 @@ import {
   Table2,
   FilePenLine,
   ChevronLeft,
-  ChevronRight,
-  FolderOpen,
-  Home,
-  MessagesSquare,
-  GraduationCap,
-  LayoutDashboard,
-  TrendingUp,
-  Zap,
   FileQuestion,
   Target,
   Lightbulb,
   Scale,
   LayoutGrid,
-  Search,
-  ListTodo,
-  Layers,
-  Archive,
-  Keyboard,
-  LogOut,
-  Settings,
-  Plus,
-  FilePlus2,
-  CalendarPlus,
-  Menu,
-  Upload,
-  PanelRight,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useIsMobile, useIsCompact } from '@/lib/useIsMobile'
+import { useIsMobile } from '@/lib/useIsMobile'
 import type { NoteSummary, NoteType } from '@/lib/notes'
 import { getOrderedNoteTypePresentations, type NoteTypeIconKey } from '@/lib/note-types'
 import { MINDMAP_TEMPLATES, type MindmapTemplate } from '@/lib/mindmap-templates'
@@ -74,30 +52,22 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import BaseModal, { ModalHeader, ModalBody, ModalFooter, ModalTitle } from '@/components/BaseModal'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { EmptyState } from '@/components/ui/EmptyState'
 import { useWorkspaceData } from '@/lib/workspace/useWorkspaceData'
 import { LearningProvider, useLearning } from '@/lib/learn/context'
 import { searchCards as searchLearnCards } from '@/lib/learn/cards'
 import { useNoteActions } from '@/lib/workspace/useNoteActions'
 import { useFolderActions } from '@/lib/workspace/useFolderActions'
 import { useProjectActions } from '@/lib/workspace/useProjectActions'
-import WorkspaceSidebar from '@/components/workspace/WorkspaceSidebar'
+import SidebarTree from '@/components/SidebarTree'
 import WorkspaceSkeleton from '@/components/workspace/WorkspaceSkeleton'
 import CommandPalette from '@/components/CommandPalette'
 import OfflineStatusIndicator from '@/components/OfflineStatusIndicator'
-import TopBar from '@/components/shell/TopBar'
+import Navigator from '@/components/shell/Navigator'
 import NoteListPane from '@/components/shell/NoteListPane'
 import MobileTabBar from '@/components/shell/MobileTabBar'
-import MobileMoreSheet from '@/components/shell/MobileMoreSheet'
 import ShellBackground from '@/components/shell/ShellBackground'
 import EmptyEditorPane from '@/components/shell/EmptyEditorPane'
-import type {
-  Breadcrumb,
-  NoteListDensity,
-  NoteListSort,
-  TopBarAction,
-  TopBarMenuItem,
-} from '@/components/shell/types'
+import type { NoteListDensity, NoteListSort } from '@/components/shell/types'
 import { useNavHistory, type NavLocation } from '@/lib/navigation/nav-history'
 import type { WorkspaceView } from '@/lib/workspace/types'
 import { ALL_VIEW_NAVIGATION } from '@/lib/workspace/view-navigation'
@@ -119,7 +89,6 @@ import {
   saveNoteListPreferences,
   saveSidebarCollapsedPreference,
 } from '@/lib/workspace/preferences'
-import { formatModShortcut } from '@/lib/platform'
 import {
   buildSelectionDraft,
   buildSelectionPrompt,
@@ -159,9 +128,6 @@ function WorkspaceContent() {
     refreshDecks: refreshLearnDecks,
   } = useLearning()
   const isMobile = useIsMobile()
-  // Tablet-sized viewports keep the rail but start with the library collapsed so
-  // the note list and editor still have room to breathe.
-  const isCompact = useIsCompact()
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   /** Home's "unfiled" shortcut shows notes with neither folder nor project. */
@@ -176,7 +142,6 @@ function WorkspaceContent() {
   // Mindmap template picker state
   const [pendingMindmapTemplateContext, setPendingMindmapTemplateContext] = useState<NoteCreationContext | null>(null)
   const [selectedMindmapTemplateId, setSelectedMindmapTemplateId] = useState<string | undefined>(undefined)
-  const [learnDetailsOpen, setLearnDetailsOpen] = useState(true)
   const suppressRealtimeRef = useRef(false)
   const isApplyingUrlRef = useRef(false)
   // Unsaved edits in the open editor — blocks adopting external note changes.
@@ -276,15 +241,17 @@ function WorkspaceContent() {
 
   // Projects state
   const [showArchiveModal, setShowArchiveModal] = useState(false)
-  // Sidebar state (rail is always visible on desktop; this collapses the library pane)
+  // The navigator is the single left surface. Collapsing hides it entirely;
+  // nothing else competes for that space.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     if (typeof window === 'undefined') return true
     const stored = readSidebarCollapsedPreference()
     if (stored !== null) return stored
-    return window.innerWidth < 1280
+    // Phones never show the desktop pane; tablets and desktops start with the
+    // note list visible, because it now lives in the navigator.
+    return window.innerWidth < 768
   })
-  // Note list pane (desktop) + its presentation preferences
-  const [noteListOpen, setNoteListOpen] = useState(true)
+  // Note list presentation preferences
   const [noteSort, setNoteSort] = useState<NoteListSort>(
     () => readNoteListPreferences().sort,
   )
@@ -308,21 +275,22 @@ function WorkspaceContent() {
   const [chatFocus, setChatFocus] = useState<ChatFocusContext | null>(null)
   const [chatInitialPrompt, setChatInitialPrompt] = useState<string | null>(null)
   const [chatInitialDraft, setChatInitialDraft] = useState<string | null>(null)
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
-  const [workspaceNavCollapsed, setWorkspaceNavCollapsed] = useState(false)
   const [workspaceNavOpen, setWorkspaceNavOpen] = useState(false)
+  /**
+   * Desktop navigator content: the note list (default) or the places tree used
+   * to browse folders, projects and their management actions.
+   */
+  const [libraryMode, setLibraryMode] = useState<'notes' | 'places'>('notes')
   const mobileSwipeStartRef = useRef<{ x: number; y: number } | null>(null)
   const mobileSwipeModeRef = useRef<'open' | 'close' | null>(null)
   
   // Home view state
   const hasShownHomeOnStartupRef = useRef(false)
   const [showSettings, setShowSettings] = useState(false)
-  const [noteDetailsOpen, setNoteDetailsOpen] = useState(true)
-  /** One-shot signals into feature views, driven by the shared top bar. */
+  /** One-shot signals into feature views, driven by Home and the palette. */
   const [chatNewSignal, setChatNewSignal] = useState(0)
   const [plannerNewTaskSignal, setPlannerNewTaskSignal] = useState(0)
   const [plannerNewEventSignal, setPlannerNewEventSignal] = useState(0)
-  const [plannerNavSignal, setPlannerNavSignal] = useState(0)
   const [filesUploadSignal, setFilesUploadSignal] = useState(0)
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
@@ -852,10 +820,6 @@ function WorkspaceContent() {
     recordNav({ view: 'files', folderId: null, projectId: null, noteId: null })
   }, [recordNav])
 
-  const handleToggleNoteDetails = useCallback(() => {
-    noteEditorRef.current?.toggleDetails()
-  }, [])
-
   // A deep-link start section is one-shot: leaving the planner must not make
   // the next visit reopen the Tasks section.
   useEffect(() => {
@@ -1273,25 +1237,6 @@ function WorkspaceContent() {
     router.push('/login')
   }
 
-  // Features that own their contextual pane (Planner, Chat) or are a full-page
-  // utility (Files) hide the notes library. Every other view keeps one left
-  // navigation spine: rail → context pane → content.
-  const libraryHidden =
-    activeView === 'tasks' || activeView === 'chat' || activeView === 'files'
-
-  // Desktop content offset: rail + library (library collapses to 0).
-  const contentOffset =
-    sidebarCollapsed || libraryHidden
-      ? 'var(--rail-width)'
-      : 'calc(var(--rail-width) + var(--library-width))'
-
-  // Set CSS variable for fixed-position elements (e.g. bottom bar in NoteEditor)
-  useEffect(() => {
-    if (typeof document === 'undefined' || isMobile) return
-    document.documentElement.style.setProperty('--workspace-sidebar-offset', contentOffset)
-    return () => { document.documentElement.style.removeProperty('--workspace-sidebar-offset') }
-  }, [contentOffset, isMobile])
-
   // Global keyboard shortcuts. Kept in a ref so the listener binds once while
   // always calling the latest handlers.
   const shortcutActionsRef = useRef({
@@ -1327,8 +1272,7 @@ function WorkspaceContent() {
     },
     toggleSidebar: () => setSidebarCollapsed((prev) => !prev),
     toggleDetails: () => {
-      if (activeView === 'learn') setLearnDetailsOpen((prev) => !prev)
-      else if (activeView === 'notes') handleToggleNoteDetails()
+      if (activeView === 'notes') noteEditorRef.current?.toggleDetails()
     },
     goBack,
     goForward,
@@ -1359,7 +1303,7 @@ function WorkspaceContent() {
       const dialogOpen = Boolean(document.querySelector('[role="dialog"], [aria-modal="true"]'))
 
       if (event.shiftKey) {
-        // ⇧⌘D / Ctrl+Shift+D toggles the contextual details inspector.
+        // ⇧⌘D / Ctrl+Shift+D toggles the note details inspector.
         if (!isEditable && !dialogOpen && event.key.toLowerCase() === 'd') {
           event.preventDefault()
           shortcutActionsRef.current.toggleDetails()
@@ -1477,249 +1421,23 @@ function WorkspaceContent() {
       : `${listNotes.length} note${listNotes.length === 1 ? '' : 's'}`
     : `${folders.length} folder${folders.length === 1 ? '' : 's'} · ${listNotes.length} note${listNotes.length === 1 ? '' : 's'}`
 
-  const breadcrumbs: Breadcrumb[] = (() => {
-    const home: Breadcrumb = {
-      id: 'home',
-      label: 'Home',
-      icon: Home,
-      onClick: () => switchWorkspaceView('welcome'),
-    }
+  // Navigation chrome now lives in the Navigator and in each view's own page
+  // header; the shell only decides which pane is visible.
+  const showListPane = !showEditor
 
-    if (activeView === 'welcome') return [{ id: 'home', label: 'Home', icon: Home }]
-    if (activeView === 'tasks') {
-      return [
-        home,
-        { id: 'tasks', label: 'Planner', icon: ListTodo, onClick: openTasksView },
-        { id: 'planner-section', label: PLANNER_SECTION_LABELS[plannerSection] },
-      ]
-    }
-    if (activeView === 'files') {
-      return [home, { id: 'files', label: 'Files', icon: FolderOpen }]
-    }
-    if (activeView === 'chat') {
-      return [home, { id: 'chat', label: 'Chat', icon: MessagesSquare }]
-    }
-    if (activeView === 'learn') {
-      const learnRoot: Breadcrumb = {
-        id: 'learn',
-        label: 'Learn',
-        icon: GraduationCap,
-        onClick: () => setLearnScreen({ kind: 'dashboard' }),
-      }
-      const decksCrumb: Breadcrumb = {
-        id: 'learn-decks',
-        label: 'Decks',
-        icon: BookOpen,
-        onClick: () => setLearnScreen({ kind: 'decks' }),
-      }
+  const scopeEmptyHint = unfiledOnly
+    ? 'Notes without a folder or project land here.'
+    : currentFolder
+      ? 'This folder is empty. Create a note or move one here.'
+      : currentProject
+        ? 'This project has no notes yet. Create the first one.'
+        : 'Create your first note to fill your workspace.'
 
-      switch (learnScreen.kind) {
-        case 'dashboard':
-          return [home, learnRoot, { id: 'learn-dashboard', label: 'Dashboard', icon: LayoutDashboard }]
-        case 'decks':
-          return [home, learnRoot, { id: 'learn-decks', label: 'Decks', icon: BookOpen }]
-        case 'deck':
-        case 'study': {
-          const deckTitle = learnDecks.find((deck) => deck.id === learnScreen.deckId)?.title ?? 'Deck'
-          const deckCrumb: Breadcrumb = {
-            id: 'learn-deck',
-            label: deckTitle,
-            icon: BookOpen,
-            onClick:
-              learnScreen.kind === 'study'
-                ? () => setLearnScreen({ kind: 'deck', deckId: learnScreen.deckId })
-                : undefined,
-          }
-          return learnScreen.kind === 'study'
-            ? [home, learnRoot, decksCrumb, deckCrumb, { id: 'learn-study', label: 'Study', icon: Zap }]
-            : [home, learnRoot, decksCrumb, deckCrumb]
-        }
-        case 'progress':
-          return [home, learnRoot, { id: 'learn-progress', label: 'Progress', icon: TrendingUp }]
-        case 'settings':
-          return [home, learnRoot, { id: 'learn-settings', label: 'Settings', icon: Settings }]
-      }
-    }
-    if (activeView === 'projects') {
-      return [
-        home,
-        {
-          id: 'project',
-          label: currentProject?.name ?? 'Project',
-          icon: Layers,
-          color: currentProject?.color ?? null,
-        },
-      ]
-    }
-
-    const crumbs: Breadcrumb[] = [home]
-    if (currentProject) {
-      crumbs.push({
-        id: `project-${currentProject.id}`,
-        label: currentProject.name,
-        color: currentProject.color,
-        onClick: () => openProjectDashboard(currentProject.id),
-      })
-    }
-    if (unfiledOnly) {
-      crumbs.push({ id: 'unfiled', label: 'Unfiled', icon: FileText })
-    }
-    if (currentFolder) {
-      crumbs.push({
-        id: `folder-${currentFolder.id}`,
-        label: currentFolder.name,
-        icon: FolderOpen,
-        onClick: () => { void handleSelectFolder(currentFolder.id) },
-      })
-    }
-    if (selectedNote) {
-      crumbs.push({
-        id: `note-${selectedNote.id}`,
-        label: selectedNote.title || 'Untitled',
-        icon: FileText,
-      })
-    } else if (isCreatingNew) {
-      crumbs.push({ id: 'new-note', label: 'New note', icon: FilePlus2 })
-    } else {
-      crumbs.push({ id: 'library', label: listTitle, icon: FileText })
-    }
-    return crumbs
-  })()
-
-  // Secondary workspace actions only. Destinations live on the rail or in the
-  // mobile More sheet, so they are never repeated here.
-  const overflowItems: TopBarMenuItem[] = [
-    {
-      id: 'files',
-      label: 'Files',
-      icon: FolderOpen,
-      shortcut: formatModShortcut('6'),
-      onSelect: () => { void openFilesView() },
-    },
-    {
-      id: 'archive',
-      label: 'Archived projects',
-      icon: Archive,
-      onSelect: () => setShowArchiveModal(true),
-    },
-    {
-      id: 'shortcuts',
-      label: 'Keyboard shortcuts',
-      icon: Keyboard,
-      onSelect: () => setShowShortcuts(true),
-    },
-    {
-      id: 'settings',
-      label: 'Settings',
-      icon: Settings,
-      onSelect: () => setShowSettings(true),
-    },
-    {
-      id: 'sign-out',
-      label: 'Sign out',
-      icon: LogOut,
-      danger: true,
-      onSelect: () => { void handleSignOut() },
-    },
-  ]
-
-  /** The one view-specific action that deserves top-bar prominence. */
-  const viewPrimaryAction = (() => {
-    switch (activeView) {
-      case 'tasks':
-        return {
-          label: 'New task',
-          icon: ListTodo,
-          shortcut: 'N',
-          onClick: handleNewPlannerTask,
-        }
-      case 'learn':
-        if (learnScreen.kind === 'study') {
-          return {
-            label: 'Exit study',
-            icon: ChevronLeft,
-            onClick: () => setLearnScreen({ kind: 'deck', deckId: learnScreen.deckId }),
-          }
-        }
-        return {
-          label: 'New deck',
-          icon: Plus,
-          shortcut: 'N',
-          onClick: () => {
-            setActiveView('learn')
-            requestCreateLearnDeck()
-          },
-        }
-      case 'chat':
-        return {
-          label: 'New chat',
-          icon: MessagesSquare,
-          shortcut: 'N',
-          onClick: handleNewChat,
-        }
-      case 'files':
-        return {
-          label: 'Upload',
-          icon: Upload,
-          onClick: handleUploadFile,
-        }
-      case 'projects':
-        return currentProject
-          ? {
-              label: 'New note here',
-              icon: FilePlus2,
-              shortcut: 'N',
-              onClick: () => {
-                setActiveView('notes')
-                void startNewNote('rich-text', { projectArg: currentProject.id })
-              },
-            }
-          : undefined
-      default:
-        return undefined
-    }
-  })()
-
-  /** Compact secondary actions that pair with the primary action. */
-  const viewSecondaryActions: TopBarAction[] = (() => {
-    if (activeView === 'tasks') {
-      return [
-        ...(isCompact
-          ? [
-              {
-                id: 'planner-sections',
-                label: 'Planner sections',
-                icon: Menu,
-                onClick: () => setPlannerNavSignal((value) => value + 1),
-              },
-            ]
-          : []),
-        {
-          id: 'new-event',
-          label: 'New event',
-          icon: CalendarPlus,
-          onClick: handleNewPlannerEvent,
-        },
-      ]
-    }
-    if (activeView === 'notes' && showEditor) {
-      return [
-        {
-          id: 'note-details',
-          label: noteDetailsOpen ? 'Hide note details' : 'Show note details',
-          icon: PanelRight,
-          shortcut: `${formatModShortcut('⇧')}D`,
-          pressed: noteDetailsOpen,
-          onClick: handleToggleNoteDetails,
-        },
-      ]
-    }
-    return []
-  })()
-
-  // Phones and tablets use a list-or-editor flow (one pane at a time); desktops
-  // show the note list beside the editor and can toggle it.
-  const showListPane = isCompact ? !showEditor : noteListOpen
+  /** Reach the notes list from the places browser without leaving the pane. */
+  const showNoteLibrary = () => {
+    setLibraryMode('notes')
+    setWorkspaceNavOpen(false)
+  }
 
   const pendingDestinationLabel = (() => {
     if (pendingNoteContext && pendingNoteContext.folderArg !== undefined) {
@@ -1760,7 +1478,6 @@ function WorkspaceContent() {
           onDelete={selectedNote ? handleDeleteNote : undefined}
           onAskAI={handleAskAIFromSelection}
           onDirtyChange={handleEditorDirtyChange}
-          onDetailsOpenChange={setNoteDetailsOpen}
           contentRevision={editorRevision}
           folders={folderTree}
           selectedFolderId={selectedFolderId}
@@ -1797,6 +1514,134 @@ function WorkspaceContent() {
     )
   }
 
+  // ---- The navigator's library -------------------------------------------
+  // Desktop shows one list here: the note list for the current scope, with the
+  // places browser one click away. Phones and tablets keep the note list in the
+  // content column and use the drawer for places.
+  const libraryTree = (
+    <SidebarTree
+      projects={projects}
+      folderTree={folderTree}
+      allNotes={allNotes}
+      selectedNoteId={selectedNote?.id}
+      selectedFolderId={selectedFolderId}
+      selectedProjectId={selectedProjectId}
+      unfiledOnly={unfiledOnly}
+      onSelectNote={(note) => {
+        if (activeView !== 'notes') setActiveView('notes')
+        setLibraryMode('notes')
+        setWorkspaceNavOpen(false)
+        void handleSelectNote(note)
+      }}
+      onSelectFolder={(folderId) => {
+        setLibraryMode('notes')
+        void handleSelectFolder(folderId)
+      }}
+      onSelectProject={(projectId) => {
+        setLibraryMode('notes')
+        void handleSelectProject(projectId)
+      }}
+      onSelectAllNotes={() => {
+        setLibraryMode('notes')
+        void handleSelectAllNotes()
+      }}
+      onSelectUnfiled={() => {
+        setLibraryMode('notes')
+        void handleOpenUnfiled()
+      }}
+      onNewNote={(noteType, folderId, projectId) => {
+        if (activeView !== 'notes') setActiveView('notes')
+        setLibraryMode('notes')
+        setWorkspaceNavOpen(false)
+        handleNewNote(noteType as NoteType | undefined, folderId, projectId)
+      }}
+      onCreateFolder={handleCreateFolder}
+      onRenameFolder={handleRenameFolder}
+      onDeleteFolder={handleDeleteFolder}
+      onMoveFolder={handleMoveFolder}
+      onMoveFolderToProject={handleMoveFolderToProject}
+      onDuplicateNote={handleDuplicateNote}
+      onDeleteNote={handleSidebarDeleteNote}
+      onMoveNote={handleMoveNote}
+      onRenameProject={handleRenameProject}
+      onDeleteProject={handleDeleteProject}
+      onUpdateProjectColor={handleUpdateProjectColor}
+      onCreateProject={handleCreateProject}
+      onMoveNoteToProject={handleMoveNoteToProject}
+      onOpenProjectDashboard={openProjectDashboard}
+      onOpenFileExplorer={() => {
+        setWorkspaceNavOpen(false)
+        void openFilesView()
+      }}
+      onOpenArchive={() => {
+        setShowArchiveModal(true)
+        setWorkspaceNavOpen(false)
+      }}
+      onOpenSettings={() => {
+        setShowSettings(true)
+        setWorkspaceNavOpen(false)
+      }}
+      onOpenWelcome={() => switchWorkspaceView('welcome')}
+      onOpenTasks={() => switchWorkspaceView('tasks')}
+      onOpenLearn={() => switchWorkspaceView('learn')}
+      archivedCount={archivedProjects.length}
+      collapsed={false}
+      onToggleCollapsed={() => setSidebarCollapsed(false)}
+      showHeader={false}
+      dense={!isMobile}
+    />
+  )
+
+  const placesPane = (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-1 px-2.5 pb-1 pt-1.5">
+        <button
+          type="button"
+          onClick={showNoteLibrary}
+          className="focus-ring inline-flex h-8 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          aria-label="Back to the note list"
+          title="Back to the note list"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Note list
+        </button>
+        <span className="ml-auto pr-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-muted">
+          Places
+        </span>
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden">{libraryTree}</div>
+    </div>
+  )
+
+  const noteLibraryPane = (
+    <NoteListPane
+      embedded
+      notes={listNotes}
+      title={listTitle}
+      subtitle={listSubtitle}
+      isLoading={isLoadingNotes || isLoadingAllNotes}
+      selectedNoteId={selectedNote?.id ?? null}
+      folders={folders}
+      projects={projects}
+      sort={noteSort}
+      onSortChange={setNoteSort}
+      density={noteDensity}
+      onDensityChange={setNoteDensity}
+      onSelectNote={(note) => {
+        if (activeView !== 'notes') setActiveView('notes')
+        setWorkspaceNavOpen(false)
+        void handleSelectNote(note)
+      }}
+      onNewNote={() => {
+        if (activeView !== 'notes') setActiveView('notes')
+        handleNewNote()
+      }}
+      onBrowsePlaces={() => setLibraryMode('places')}
+      emptyHint={scopeEmptyHint}
+      className=""
+    />
+  )
+
   return (
     <div
       className="relative flex h-[100dvh] min-h-screen w-full overflow-hidden text-foreground"
@@ -1814,102 +1659,34 @@ function WorkspaceContent() {
     >
       <ShellBackground />
 
-      <WorkspaceSidebar
+      <Navigator
         isMobile={isMobile}
         activeView={activeView}
-        sidebarCollapsed={sidebarCollapsed}
-        hideLibrary={libraryHidden}
+        collapsed={sidebarCollapsed}
         mobileOpen={workspaceNavOpen}
         userName={homeUserName}
         userEmail={user.email}
-        treeProps={{
-          projects,
-          folderTree,
-          allNotes,
-          selectedNoteId: selectedNote?.id,
-          selectedFolderId,
-          selectedProjectId,
-          unfiledOnly,
-          onSelectNote: handleSelectNote,
-          onSelectFolder: handleSelectFolder,
-          onSelectProject: handleSelectProject,
-          onSelectAllNotes: handleSelectAllNotes,
-          onSelectUnfiled: handleOpenUnfiled,
-          onNewNote: (noteType, folderId, projectId) => handleNewNote(noteType as any, folderId, projectId),
-          onCreateFolder: handleCreateFolder,
-          onRenameFolder: handleRenameFolder,
-          onDeleteFolder: handleDeleteFolder,
-          onMoveFolder: handleMoveFolder,
-          onMoveFolderToProject: handleMoveFolderToProject,
-          onDuplicateNote: handleDuplicateNote,
-          onDeleteNote: handleSidebarDeleteNote,
-          onMoveNote: handleMoveNote,
-          onRenameProject: handleRenameProject,
-          onDeleteProject: handleDeleteProject,
-          onUpdateProjectColor: handleUpdateProjectColor,
-          onCreateProject: handleCreateProject,
-          onMoveNoteToProject: handleMoveNoteToProject,
-          archivedCount: archivedProjects.length,
-        }}
-        onSwitchView={switchWorkspaceView}
+        canGoBack={navHistory.canGoBack}
+        canGoForward={navHistory.canGoForward}
+        onBack={goBack}
+        onForward={goForward}
+        onNavigate={switchWorkspaceView}
+        onOpenSearch={() => setCommandPaletteOpen(true)}
         onToggleCollapsed={() => setSidebarCollapsed((prev) => !prev)}
         onCloseMobileNav={() => setWorkspaceNavOpen(false)}
-        onEnsureNotesView={() => {
-          if (activeView !== 'notes') setActiveView('notes')
-          setWorkspaceNavOpen(false)
-        }}
-        onOpenProjectDashboard={openProjectDashboard}
-        onOpenFileExplorer={() => {
-          setWorkspaceNavOpen(false)
-          void openFilesView()
-        }}
-        onOpenArchive={() => {
-          setShowArchiveModal(true)
-          setWorkspaceNavOpen(false)
-        }}
         onOpenSettings={() => setShowSettings(true)}
-        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        onOpenWelcome={openWelcomeView}
-        onOpenTasks={openTasksView}
-        onOpenLearn={() => switchWorkspaceView('learn')}
+        onOpenShortcuts={() => setShowShortcuts(true)}
+        onOpenArchive={() => setShowArchiveModal(true)}
+        onSignOut={() => { void handleSignOut() }}
         learnBadge={learnBadge}
-        onSignOut={handleSignOut}
         onMobileTouchStart={beginCloseSwipe}
         onMobileTouchEnd={endCloseSwipe}
-      />
-
-      {/* Content column */}
-      <div
-        className="relative z-10 flex h-full min-w-0 flex-1 flex-col pb-[calc(var(--mobile-bar-height)+var(--sab))] md:pb-0"
-        style={isMobile ? undefined : { paddingLeft: contentOffset }}
       >
-        <TopBar
-          breadcrumbs={breadcrumbs}
-          canGoBack={navHistory.canGoBack}
-          canGoForward={navHistory.canGoForward}
-          onBack={goBack}
-          onForward={goForward}
-          onOpenSearch={() => setCommandPaletteOpen(true)}
-          onCreateNote={
-            activeView === 'welcome' || activeView === 'notes'
-              ? (type) => handleNewNote(type)
-              : undefined
-          }
-          primaryAction={viewPrimaryAction}
-          secondaryActions={viewSecondaryActions}
-          noteListOpen={noteListOpen}
-          onToggleNoteList={
-            activeView === 'notes' ? () => setNoteListOpen((prev) => !prev) : undefined
-          }
-          detailsOpen={activeView === 'learn' ? learnDetailsOpen : undefined}
-          onToggleDetails={
-            activeView === 'learn'
-              ? () => setLearnDetailsOpen((prev) => !prev)
-              : undefined
-          }
-          overflowItems={overflowItems}
-          onOpenLibrary={libraryHidden ? undefined : () => setWorkspaceNavOpen(true)}
-        />
+        {isMobile ? libraryTree : libraryMode === 'places' ? placesPane : noteLibraryPane}
+      </Navigator>
+
+      {/* Content column — no global toolbar: each view owns its page header. */}
+      <div className="relative z-10 flex h-full min-w-0 flex-1 flex-col pb-[calc(var(--mobile-bar-height)+var(--sab))] md:pb-0">
 
         <main id="main-content" className="relative min-h-0 flex-1 overflow-hidden">
           {activeView === 'welcome' && (
@@ -1970,8 +1747,6 @@ function WorkspaceContent() {
                 onSectionRequestConsumed={() => setPlannerSectionRequest(null)}
                 newTaskSignal={plannerNewTaskSignal}
                 newEventSignal={plannerNewEventSignal}
-                openNavSignal={plannerNavSignal}
-                onOpenNavSignalConsumed={() => setPlannerNavSignal(0)}
                 onNewTaskSignalConsumed={() => setPlannerNewTaskSignal(0)}
                 onNewEventSignalConsumed={() => setPlannerNewEventSignal(0)}
                 focusTaskId={plannerFocusRequest?.taskId ?? null}
@@ -2023,62 +1798,47 @@ function WorkspaceContent() {
 
           {activeView === 'learn' && (
             <div className="h-full overflow-hidden">
-              <LearnView
-                onOpenAppSettings={() => setShowSettings(true)}
-                showSectionTabs={isMobile || sidebarCollapsed}
-                detailsOpen={learnDetailsOpen}
-              />
+              <LearnView onOpenAppSettings={() => setShowSettings(true)} />
             </div>
           )}
 
           {activeView === 'notes' && (
-            <div className="relative flex h-full min-h-0 gap-2 p-2 sm:gap-3 sm:p-3">
-              {showListPane && (
-                <div
-                  className={
-                    isCompact
-                      ? 'min-h-0 w-full'
-                      : 'min-h-0 shrink-0 md:w-[var(--list-width)]'
-                  }
-                >
-                  <NoteListPane
-                    notes={listNotes}
-                    title={listTitle}
-                    subtitle={listSubtitle}
-                    isLoading={isLoadingNotes || isLoadingAllNotes}
-                    selectedNoteId={selectedNote?.id ?? null}
-                    folders={folders}
-                    projects={projects}
-                    sort={noteSort}
-                    onSortChange={setNoteSort}
-                    density={noteDensity}
-                    onDensityChange={setNoteDensity}
-                    onSelectNote={handleSelectNote}
-                    onNewNote={() => handleNewNote()}
-                    onOpenProjectOverview={
-                      currentProject ? () => openProjectDashboard(currentProject.id) : undefined
-                    }
-                    emptyHint={
-                      unfiledOnly
-                        ? 'Notes without a folder or project land here.'
-                        : currentFolder
-                          ? 'This folder is empty. Create a note or move one here.'
-                          : currentProject
-                            ? 'This project has no notes yet. Create the first one.'
-                            : 'Create your first note to fill your workspace.'
-                    }
-                    className="h-full"
-                  />
+            isMobile ? (
+              <div className="relative flex h-full min-h-0 gap-2 p-2 sm:gap-3 sm:p-3">
+                {showListPane && (
+                  <div className="min-h-0 w-full">
+                    <NoteListPane
+                      notes={listNotes}
+                      title={listTitle}
+                      subtitle={listSubtitle}
+                      isLoading={isLoadingNotes || isLoadingAllNotes}
+                      selectedNoteId={null}
+                      folders={folders}
+                      projects={projects}
+                      sort={noteSort}
+                      onSortChange={setNoteSort}
+                      density={noteDensity}
+                      onDensityChange={setNoteDensity}
+                      onSelectNote={handleSelectNote}
+                      onNewNote={() => handleNewNote()}
+                      onOpenProjectOverview={
+                        currentProject ? () => openProjectDashboard(currentProject.id) : undefined
+                      }
+                      emptyHint={scopeEmptyHint}
+                      className="h-full"
+                    />
+                  </div>
+                )}
+
+                <div className={`min-h-0 min-w-0 flex-1 ${showListPane ? 'hidden' : ''}`}>
+                  {renderNotesView()}
                 </div>
-              )}
-
-              <div
-                className={`min-h-0 min-w-0 flex-1 ${isCompact && showListPane ? 'hidden' : ''}`}
-              >
-                {renderNotesView()}
               </div>
-
-            </div>
+            ) : (
+              <div className="h-full min-h-0 p-2 sm:p-3">
+                <div className="h-full min-h-0 min-w-0">{renderNotesView()}</div>
+              </div>
+            )
           )}
 
           {activeView === 'projects' && selectedProjectId && (() => {
@@ -2120,19 +1880,7 @@ function WorkspaceContent() {
           }
           switchWorkspaceView(view)
         }}
-        onOpenMore={() => setMobileMoreOpen(true)}
-      />
-
-      <MobileMoreSheet
-        open={mobileMoreOpen}
-        activeView={activeView}
-        onClose={() => setMobileMoreOpen(false)}
-        onNavigate={(view) => switchWorkspaceView(view)}
-        onOpenSearch={() => setCommandPaletteOpen(true)}
-        onOpenArchive={() => setShowArchiveModal(true)}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenShortcuts={() => setShowShortcuts(true)}
-        onSignOut={() => { void handleSignOut() }}
+        onOpenMenu={() => setWorkspaceNavOpen(true)}
       />
 
       <OfflineStatusIndicator />

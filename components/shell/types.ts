@@ -10,7 +10,7 @@ import type { WorkspaceView } from '@/lib/workspace/types'
  * these components from `components/WorkspaceShell.tsx`.
  */
 
-/** A primary destination rendered by the rail and the mobile tab bar. */
+/** A primary destination listed by the workspace switcher and phone tabs. */
 export interface ShellDestination {
   /** Stable id used by tests/analytics. */
   id: string
@@ -21,17 +21,6 @@ export interface ShellDestination {
   /** Single character used with the platform modifier, e.g. `'1'` → ⌘1. */
   shortcut?: string | null
   description?: string
-}
-
-/** One segment of the top-bar breadcrumb trail (Home / Project / Folder / Note). */
-export interface Breadcrumb {
-  id: string
-  label: string
-  icon?: LucideIcon
-  /** When provided the crumb becomes an interactive button. */
-  onClick?: () => void
-  /** Accent colour dot, used for project crumbs. */
-  color?: string | null
 }
 
 /** Sort order for the note list pane. */
@@ -61,29 +50,6 @@ export interface NoteListProjectRef {
   name: string
 }
 
-/** A compact action rendered directly in the top bar (e.g. New event). */
-export interface TopBarAction {
-  id: string
-  label: string
-  icon?: LucideIcon
-  onClick: () => void
-  /** Platform-formatted hint shown in tooltip/aria-label. */
-  shortcut?: string
-  /** Toggle-style action; renders aria-pressed. */
-  pressed?: boolean
-}
-
-/** A single action in the top bar overflow menu. */
-export interface TopBarMenuItem {
-  id: string
-  label: string
-  icon?: LucideIcon
-  shortcut?: string
-  onSelect: () => void
-  /** Renders in danger colours (e.g. destructive actions). */
-  danger?: boolean
-}
-
 /** Serializable shell location used by the navigation history. */
 export interface ShellLocation {
   view: WorkspaceView
@@ -92,7 +58,7 @@ export interface ShellLocation {
   noteId: string | null
 }
 
-/** Identity displayed by the rail avatar + signed-in drawer footer. */
+/** Identity displayed by the navigator account menu. */
 export interface ShellUser {
   name?: string | null
   email?: string | null

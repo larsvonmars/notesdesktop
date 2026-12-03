@@ -19,7 +19,7 @@ import {
 } from '@/lib/chat/conversations'
 import ChatPanel from './ChatPanel'
 import type { ChatToolTarget } from './ChatToolCallCard'
-import ChatSidebar, { ChatSidebarDrawer } from './ChatSidebar'
+import { ChatSidebarDrawer } from './ChatSidebar'
 import type {
   ChatAttachment,
   ChatConversationSummary,
@@ -115,7 +115,6 @@ export default function ChatView({
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [restored, setRestored] = useState(false)
   /** Conversation id recovered from the local cache, pending validation. */
   const [restoredConversationId, setRestoredConversationId] = useState<string | null>(null)
@@ -639,21 +638,6 @@ export default function ChatView({
 
   return (
     <div className="flex h-full min-h-0">
-      <ChatSidebar
-        className="hidden lg:flex"
-        conversations={conversations}
-        currentId={currentConversationId}
-        loading={conversationsLoading}
-        collapsed={sidebarCollapsed}
-        onToggleCollapsed={() => setSidebarCollapsed((previous) => !previous)}
-        onSelect={handleSelectConversation}
-        onNew={() => {
-          resetConversation()
-          setHistoryOpen(false)
-        }}
-        onDelete={handleDeleteConversation}
-      />
-
       <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 sm:p-3">
         <div className={cn('glass-card flex min-h-0 flex-1 flex-col overflow-hidden')}>
           <ChatPanel

@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   CalendarDays,
   Check,
+  ChevronDown,
   Clock3,
   FileText,
   LayoutDashboard,
@@ -54,6 +55,13 @@ export interface NoteListPaneProps {
   emptyHint?: string
   /** Mobile only: closes the list and returns to the editor. */
   onClose?: () => void
+  /**
+   * Render as the navigator's list instead of a standalone column: no fixed
+   * width or divider, and the title becomes the control that opens Places.
+   */
+  embedded?: boolean
+  /** Opens the places (folders/projects) browser. */
+  onBrowsePlaces?: () => void
   className?: string
 }
 
@@ -91,6 +99,8 @@ export default function NoteListPane({
   onOpenProjectOverview,
   emptyHint,
   onClose,
+  embedded = false,
+  onBrowsePlaces,
   className = '',
 }: NoteListPaneProps) {
   const [internalSort, setInternalSort] = useState<NoteListSort>('updated')
@@ -177,31 +187,53 @@ export default function NoteListPane({
 
   return (
     <aside
+      role={embedded ? 'region' : undefined}
       aria-label={`Notes in ${title}`}
       aria-busy={isLoading || undefined}
       className={cn(
-        'flex h-full w-full shrink-0 flex-col overflow-hidden md:w-[var(--list-width,328px)] md:border-r md:border-border',
+        'flex h-full w-full shrink-0 flex-col overflow-hidden',
+        embedded ? 'min-w-0' : 'md:w-[var(--list-width,328px)] md:border-r md:border-border',
         className
       )}
     >
       {/* Header */}
-      <div className="flex shrink-0 items-center gap-1.5 px-3 pb-2 pt-2.5">
+      <div className="flex shrink-0 items-start gap-1.5 px-3 pb-2 pt-2.5">
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-1.5">
-            <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-foreground">
-              {title}
-            </h2>
-            {!isLoading ? (
-              <span className="shrink-0 rounded-sm bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
-                {notes.length}
+          {embedded && onBrowsePlaces ? (
+            <button
+              type="button"
+              onClick={onBrowsePlaces}
+              className="focus-ring -ml-1 flex max-w-full items-center gap-1 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-surface-hover"
+              aria-label={`Browse folders and projects — currently showing ${title}`}
+              title="Browse folders and projects"
+            >
+              <span className="truncate text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+                {title}
               </span>
-            ) : null}
-          </div>
+              {!isLoading ? (
+                <span className="shrink-0 rounded-sm bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
+                  {notes.length}
+                </span>
+              ) : null}
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+            </button>
+          ) : (
+            <div className="flex items-baseline gap-1.5">
+              <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+                {title}
+              </h2>
+              {!isLoading ? (
+                <span className="shrink-0 rounded-sm bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
+                  {notes.length}
+                </span>
+              ) : null}
+            </div>
+          )}
           {subtitle ? <p className="mt-0.5 truncate text-[11px] text-muted">{subtitle}</p> : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {onOpenProjectOverview ? (
+          {!embedded && onOpenProjectOverview ? (
             <button
               type="button"
               onClick={onOpenProjectOverview}
@@ -267,28 +299,54 @@ export default function NoteListPane({
                     </button>
                   )
                 })}
+
+                {embedded ? (
+                  <>
+                    <div className="glass-divider my-1" aria-hidden="true" />
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={compact}
+                      className="glass-row focus-ring items-center gap-2.5 px-2 py-1.5 text-[12px] font-medium text-foreground"
+                      onClick={() => {
+                        toggleDensity()
+                        setSortOpen(false)
+                      }}
+                    >
+                      {compact ? (
+                        <Rows2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Rows3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="flex-1 text-left">Compact rows</span>
+                      {compact ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
+                    </button>
+                  </>
+                ) : null}
               </div>
             ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={toggleDensity}
-            className="glass-btn-ghost focus-ring h-8 w-8"
-            aria-label={
-              compact
-                ? 'Switch to comfortable list density'
-                : 'Switch to compact list density'
-            }
-            aria-pressed={compact}
-            title={compact ? 'Comfortable density' : 'Compact density'}
-          >
-            {compact ? (
-              <Rows2 className="h-[15px] w-[15px]" aria-hidden="true" />
-            ) : (
-              <Rows3 className="h-[15px] w-[15px]" aria-hidden="true" />
-            )}
-          </button>
+          {!embedded ? (
+            <button
+              type="button"
+              onClick={toggleDensity}
+              className="glass-btn-ghost focus-ring h-8 w-8"
+              aria-label={
+                compact
+                  ? 'Switch to comfortable list density'
+                  : 'Switch to compact list density'
+              }
+              aria-pressed={compact}
+              title={compact ? 'Comfortable density' : 'Compact density'}
+            >
+              {compact ? (
+                <Rows2 className="h-[15px] w-[15px]" aria-hidden="true" />
+              ) : (
+                <Rows3 className="h-[15px] w-[15px]" aria-hidden="true" />
+              )}
+            </button>
+          ) : null}
 
           {onClose ? (
             <button

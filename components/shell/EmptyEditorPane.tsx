@@ -132,7 +132,7 @@ export default function EmptyEditorPane({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="kbd">{modSlash}</span>
-            Toggle library
+            Toggle navigator
           </span>
           {onOpenChat ? (
             <button

@@ -3,13 +3,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   BookOpen,
-  Flame,
-  GraduationCap,
   LayoutDashboard,
+  Plus,
   Settings2,
-  Target,
   TrendingUp,
-  Zap,
 } from 'lucide-react'
 import BaseModal, {
   ModalBody,
@@ -18,6 +15,7 @@ import BaseModal, {
   ModalTitle,
 } from '@/components/BaseModal'
 import { Button } from '@/components/ui/Button'
+import SectionTabs from '@/components/shell/SectionTabs'
 import { useToast } from '@/components/ToastProvider'
 import { deleteDeck, updateDeck } from '@/lib/learn/decks'
 import { useLearning } from '@/lib/learn/context'
@@ -26,7 +24,6 @@ import { describeLearnError } from '@/lib/learn/db'
 import { DECK_COLORS, cn, resolveDeckColor } from '@/lib/learn/utils'
 import { DecksView } from './DecksView'
 import { DeckEditor } from './DeckEditor'
-import { LearnDetailsPanel } from './LearnDetailsPanel'
 import { LearnDashboard } from './LearnDashboard'
 import { LearnProgress } from './LearnProgress'
 import { LearnSettings } from './LearnSettings'
@@ -45,32 +42,16 @@ const TABS: Array<{
 
 export default function LearnView({
   onOpenAppSettings,
-  showSectionTabs = true,
-  detailsOpen = true,
 }: {
   onOpenAppSettings: () => void
-  /** Hidden on desktop while the Learn library panel owns navigation. */
-  showSectionTabs?: boolean
-  /** Right-hand details panel (desktop xl+). */
-  detailsOpen?: boolean
 }) {
-  return (
-    <LearnShell
-      onOpenAppSettings={onOpenAppSettings}
-      showSectionTabs={showSectionTabs}
-      detailsOpen={detailsOpen}
-    />
-  )
+  return <LearnShell onOpenAppSettings={onOpenAppSettings} />
 }
 
 function LearnShell({
   onOpenAppSettings,
-  showSectionTabs,
-  detailsOpen,
 }: {
   onOpenAppSettings: () => void
-  showSectionTabs: boolean
-  detailsOpen: boolean
 }) {
   const {
     stats,
@@ -143,107 +124,53 @@ function LearnShell({
     }
   }
 
-  const dailyPercent =
-    stats && stats.dailyGoal > 0
-      ? Math.min(
-          100,
-          Math.round((stats.dailyCardsReviewed / stats.dailyGoal) * 100)
-        )
-      : 0
-
   return (
     <>
-      <div className="flex h-full min-h-0">
-        <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
-          <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:pb-12">
-            <header className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-gradient text-accent-foreground shadow-glow-sm">
-                  <GraduationCap size={21} />
-                </span>
-                <div>
-                  <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-foreground">
+      <div className="h-full min-h-0 overflow-y-auto scroll-thin">
+        <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:pb-12">
+            <header className="mb-4 animate-rise-in">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <h1 className="font-display text-[26px] font-semibold tracking-[-0.02em] text-foreground sm:text-[30px]">
                     Learn
                   </h1>
-                  <p className="text-xs text-muted">
-                    Flashcards and spaced repetition
+                  <p className="mt-1.5 text-sm leading-6 text-muted">
+                    {stats
+                      ? `${stats.dailyCardsReviewed} of ${stats.dailyGoal} cards today · ${stats.streak}-day streak · Level ${stats.level} · ${stats.xp.toLocaleString()} XP`
+                      : isLoadingStats || isLoadingDecks
+                        ? 'Loading your progress…'
+                        : 'Turn notes into flashcards and review them over time.'}
                   </p>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {stats ? (
-                  <>
-                    <StatChip
-                      icon={Zap}
-                      label={`Level ${stats.level}`}
-                      tone="accent"
-                    />
-                    <StatChip
-                      icon={Flame}
-                      label={`${stats.streak}-day streak`}
-                      tone="warning"
-                    />
-                    <StatChip
-                      icon={Target}
-                      label={`${stats.dailyCardsReviewed}/${stats.dailyGoal} today`}
-                      tone={stats.dailyGoalMet ? 'success' : 'default'}
-                      hint={`${dailyPercent}%`}
-                    />
-                    <button
+                {screen.kind !== 'study' ? (
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
                       type="button"
-                      onClick={() => setScreen({ kind: 'progress' })}
-                      className="rounded-full border border-accent/20 bg-accent-light px-3 py-1.5 text-xs font-bold text-accent transition-opacity hover:opacity-80"
+                      variant="primary"
+                      size="md"
+                      icon={Plus}
+                      onClick={requestCreateDeck}
                     >
-                      {stats.xp.toLocaleString()} XP
-                    </button>
-                  </>
-                ) : (
-                  <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs text-muted">
-                    {isLoadingStats || isLoadingDecks
-                      ? 'Loading Learn…'
-                      : 'Ready to learn'}
-                  </span>
-                )}
+                      New deck
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             </header>
 
-            <nav
-              aria-label="Learn sections"
-              className={cn(
-                'glass-card mb-5 flex flex-wrap items-center gap-1 p-1.5',
-                showSectionTabs ? 'flex' : 'lg:hidden'
-              )}
-            >
-              {TABS.map((tab) => {
-                const Icon = tab.icon
-                const active = activeTab === tab.id
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => {
-                      if (tab.id === 'dashboard')
-                        setScreen({ kind: 'dashboard' })
-                      else if (tab.id === 'decks') setScreen({ kind: 'decks' })
-                      else if (tab.id === 'progress')
-                        setScreen({ kind: 'progress' })
-                      else setScreen({ kind: 'settings' })
-                    }}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-ring',
-                      active
-                        ? 'bg-accent text-accent-foreground shadow-glow-sm'
-                        : 'text-muted hover:bg-surface-hover hover:text-foreground'
-                    )}
-                  >
-                    <Icon size={14} />
-                    {tab.label}
-                  </button>
-                )
-              })}
-            </nav>
+            <SectionTabs
+              label="Learn sections"
+              items={TABS}
+              value={activeTab}
+              onChange={(tabId) => {
+                if (tabId === 'dashboard') setScreen({ kind: 'dashboard' })
+                else if (tabId === 'decks') setScreen({ kind: 'decks' })
+                else if (tabId === 'progress') setScreen({ kind: 'progress' })
+                else setScreen({ kind: 'settings' })
+              }}
+              className="mb-5"
+            />
 
             {screen.kind === 'dashboard' && (
               <LearnDashboard
@@ -294,8 +221,6 @@ function LearnShell({
             )}
           </div>
         </div>
-        {detailsOpen && <LearnDetailsPanel />}
-      </div>
 
       {editingDeck && (
         <EditDeckModal
@@ -354,38 +279,6 @@ function LearnShell({
         </ModalFooter>
       </BaseModal>
     </>
-  )
-}
-
-function StatChip({
-  icon: Icon,
-  label,
-  tone,
-  hint,
-}: {
-  icon: typeof Zap
-  label: string
-  tone: 'accent' | 'warning' | 'success' | 'default'
-  hint?: string
-}) {
-  const tones = {
-    accent: 'border-accent/20 bg-accent-light text-accent',
-    warning: 'border-warning/20 bg-warning-light text-warning',
-    success: 'border-success/20 bg-success-light text-success',
-    default: 'border-border bg-surface text-muted',
-  } as const
-
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold',
-        tones[tone]
-      )}
-    >
-      <Icon size={12} />
-      {label}
-      {hint && <span className="opacity-70">{hint}</span>}
-    </span>
   )
 }
 

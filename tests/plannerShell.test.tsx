@@ -26,19 +26,17 @@ describe('Planner shell', () => {
     expect(html).toContain('aria-label="Loading planner"')
   })
 
-  it('renders the planner navigation inside a right-hand sidebar', () => {
+  it('keeps planner sections in the page header instead of a second sidebar', () => {
     const html = renderToStaticMarkup(
       <ToastProvider>
         <TasksView notes={[]} projects={[]} onSelectNote={() => {}} onOpenProject={() => {}} />
       </ToastProvider>,
     )
 
-    expect(html).toContain('aria-label="Planner navigation"')
-    expect(html).toContain('Your work')
-    expect(html).toContain('Schedule')
-    expect(html).toContain('Starred')
-    expect(html).toContain('Alt+2')
-    expect(html).toContain('Collapse planner sidebar')
-    expect(html).toContain('Sections')
+    expect(html).toContain('aria-label="Planner sections"')
+    expect(html).toContain('New task')
+    expect(html).toContain('New event')
+    expect(html).not.toContain('aria-label="Planner navigation"')
+    expect(html).not.toContain('Collapse planner sidebar')
   })
 })

@@ -471,7 +471,9 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   })
 
   const [showSettings, setShowSettings] = useState(false)
-  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(false)
+  // The details inspector is opt-in: notes get the full width by default, and
+  // the panel opens from the document header when someone wants metadata.
+  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(true)
   const isCompact = useIsCompact()
   // Below 1024px the details panel would squeeze the editor, so it becomes an
   // overlay drawer opened from the document header.

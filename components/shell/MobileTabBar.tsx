@@ -1,12 +1,11 @@
 'use client'
 
-import { Ellipsis } from 'lucide-react'
+import { Menu } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { WorkspaceView } from '@/lib/workspace/types'
 import {
   ALL_VIEW_NAVIGATION,
   MOBILE_TAB_DESTINATIONS,
-  type ViewNavigationItem,
 } from '@/lib/workspace/view-navigation'
 import { cn } from './utils'
 
@@ -14,8 +13,8 @@ export interface MobileTabBarProps {
   /** Active workspace view (Home === 'welcome'). */
   activeView: WorkspaceView
   onNavigate: (view: WorkspaceView) => void
-  /** Opens the "More" sheet with secondary destinations and actions. */
-  onOpenMore?: () => void
+  /** Opens the navigator drawer, the phone counterpart of the desktop pane. */
+  onOpenMenu?: () => void
   className?: string
 }
 
@@ -26,10 +25,7 @@ interface TabItem {
   view?: WorkspaceView
 }
 
-/**
- * Primary phone tabs, in rail order. Icons/labels come from the shared nav
- * metadata, so rail and tab bar can never drift apart.
- */
+/** Primary phone tabs, in navigator order. */
 const VIEW_TABS: TabItem[] = MOBILE_TAB_DESTINATIONS.map((item) => ({
   id: item.id,
   label: item.label,
@@ -38,25 +34,25 @@ const VIEW_TABS: TabItem[] = MOBILE_TAB_DESTINATIONS.map((item) => ({
 }))
 
 /**
- * Every destination that does not own a tab. More is marked active whenever
+ * Every destination that does not own a tab. Menu is marked active whenever
  * one of these views is open so the bar always explains where you are.
  */
-const MORE_VIEWS: WorkspaceView[] = ALL_VIEW_NAVIGATION.filter(
-  (item: ViewNavigationItem) => !VIEW_TABS.some((tab) => tab.view === item.view)
+const MENU_VIEWS: WorkspaceView[] = ALL_VIEW_NAVIGATION.filter(
+  (item) => !VIEW_TABS.some((tab) => tab.view === item.view)
 ).map((item) => item.view)
 
 /**
- * Bottom glass navigation for phones: Home, Notes, Planner, Learn and More.
- * More opens a proper action sheet (not the library drawer), which is where
- * Chat, Files, search, archive and account actions live.
+ * Bottom navigation for phones: Home, Notes, Planner, Learn and Menu.
+ * Menu opens the same Navigator the desktop uses, so Chat, Files, search,
+ * archive and account actions all live in one place on both platforms.
  */
 export default function MobileTabBar({
   activeView,
   onNavigate,
-  onOpenMore,
+  onOpenMenu,
   className = '',
 }: MobileTabBarProps) {
-  const moreActive = MORE_VIEWS.includes(activeView)
+  const menuActive = MENU_VIEWS.includes(activeView)
 
   const tabClass = (active: boolean) =>
     cn(
@@ -74,7 +70,7 @@ export default function MobileTabBar({
     <nav
       aria-label="Mobile navigation"
       className={cn(
-        'glass fixed inset-x-0 bottom-0 z-40 flex items-stretch rounded-none border-x-0 border-b-0 px-1 md:hidden',
+        'fixed inset-x-0 bottom-0 z-40 flex items-stretch border-t border-border bg-surface px-1 md:hidden',
         className
       )}
       style={{
@@ -104,18 +100,18 @@ export default function MobileTabBar({
           )
         })}
 
-        {onOpenMore ? (
+        {onOpenMenu ? (
           <button
             type="button"
-            onClick={onOpenMore}
-            className={tabClass(moreActive)}
-            aria-current={moreActive ? 'page' : undefined}
-            aria-label="More destinations and actions"
+            onClick={onOpenMenu}
+            className={tabClass(menuActive)}
+            aria-current={menuActive ? 'page' : undefined}
+            aria-label="Open workspace navigation"
           >
-            <span className={iconWrapClass(moreActive)} aria-hidden="true">
-              <Ellipsis className="h-[19px] w-[19px]" strokeWidth={moreActive ? 2.2 : 1.85} />
+            <span className={iconWrapClass(menuActive)} aria-hidden="true">
+              <Menu className="h-[19px] w-[19px]" strokeWidth={menuActive ? 2.2 : 1.85} />
             </span>
-            <span>More</span>
+            <span>Menu</span>
           </button>
         ) : null}
       </div>

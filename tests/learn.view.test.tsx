@@ -16,12 +16,13 @@ describe('Learn view shell', () => {
     const html = renderToStaticMarkup(
       <ToastProvider>
         <LearningProvider>
-          <LearnView onOpenAppSettings={vi.fn()} showSectionTabs />
+          <LearnView onOpenAppSettings={vi.fn()} />
         </LearningProvider>
       </ToastProvider>
     )
 
     expect(html).toContain('Learn')
+    expect(html).toContain('New deck')
     for (const tab of ['Dashboard', 'Decks', 'Progress', 'Settings']) {
       expect(html).toContain(tab)
     }

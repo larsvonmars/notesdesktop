@@ -15,7 +15,7 @@ export default function CookieConsentBanner() {
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-surface-solid px-4 py-3 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[21rem] sm:rounded-lg sm:border sm:shadow-md"
+      className="fixed inset-x-0 bottom-[calc(var(--mobile-bar-height)+var(--sab))] z-50 border-t border-border bg-surface-solid px-4 py-3 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[21rem] sm:rounded-lg sm:border sm:shadow-md"
       style={{ paddingBottom: 'calc(0.75rem + var(--sab))' }}
       role="region"
       aria-label="Cookie notice"

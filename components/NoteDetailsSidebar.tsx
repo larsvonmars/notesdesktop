@@ -230,7 +230,7 @@ function NoteDetailsSidebar({
 
     return (
       <aside
-        className="glass-subtle fixed bottom-0 right-0 top-[var(--topbar-height,56px)] z-30 hidden w-12 flex-col border-l border-border transition-all duration-300 md:flex"
+        className="glass-subtle fixed bottom-0 right-0 top-0 z-30 hidden w-12 flex-col border-l border-border transition-all duration-300 md:flex"
         title={displayName}
       >
         <div className="flex items-center justify-center px-2 py-4">
@@ -337,7 +337,7 @@ function NoteDetailsSidebar({
       className={
         overlay
           ? 'glass-strong floating-pop-in fixed inset-y-0 right-0 z-50 flex w-[320px] max-w-[85vw] flex-col rounded-l-3xl rounded-r-none border-l border-border max-md:bottom-[var(--mobile-bar-height,60px)]'
-          : 'glass fixed bottom-0 right-0 top-[var(--topbar-height,56px)] z-30 hidden w-[280px] flex-col rounded-none border-l border-border transition-all duration-300 md:flex'
+          : 'glass fixed bottom-0 right-0 top-0 z-30 hidden w-[280px] flex-col rounded-none border-l border-border transition-all duration-300 md:flex'
       }
       aria-label="Note details"
       role={overlay ? 'dialog' : undefined}
