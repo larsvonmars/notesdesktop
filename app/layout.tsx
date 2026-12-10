@@ -7,6 +7,8 @@ import { WebViewPolyfillsInitializer } from '@/components/WebViewPolyfillsInitia
 import ToastProvider from '@/components/ToastProvider'
 import CookieConsentBanner from '@/components/CookieConsentBanner'
 import ErrorBoundary from '@/components/ErrorBoundary'
+import StartupSplash from '@/components/shell/StartupSplash'
+import { STARTUP_SPLASH_BOOT_SCRIPT } from '@/lib/startup'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -53,12 +55,16 @@ export default function RootLayout({
             __html: `(function(){try{var q=new URLSearchParams(window.location.search).get('theme');var t=(q==='dark'||q==='light')?q:localStorage.getItem('theme');var d=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme:dark)').matches);if(d)document.documentElement.classList.add('dark')}catch(e){}})()`,
           }}
         />
+        {/* Flags a fresh session before first paint so the startup animation can
+            cover the very first frame (see components/shell/StartupSplash). */}
+        <script dangerouslySetInnerHTML={{ __html: STARTUP_SPLASH_BOOT_SCRIPT }} />
       </head>
       <body className="safe-top bg-background font-sans text-foreground antialiased">
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
         <WebViewPolyfillsInitializer />
+        <StartupSplash />
         <ThemeProvider>
           <AuthProvider>
             <ToastProvider><ErrorBoundary>{children}</ErrorBoundary></ToastProvider>

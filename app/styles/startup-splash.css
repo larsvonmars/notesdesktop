@@ -1,0 +1,249 @@
+/* ==========================================================================
+   MindViz Notes — Startup splash
+   --------------------------------------------------------------------------
+   A once-per-session cold-start moment: the mark is drawn, the wordmark settles
+   in and a hairline fills, then the whole layer dissolves into the workspace.
+
+   Visibility is gated by `html.startup-splash-pending`, which the boot script
+   in `app/layout.tsx` adds before first paint for fresh sessions only. The
+   markup is always rendered so the first frame is covered; without the class
+   the stylesheet keeps it out of the way.
+
+   Everything is CSS-driven: the layer fades itself out even if React never
+   hydrates, and `pointer-events: none` means it can never swallow a click.
+   ========================================================================== */
+
+.startup-splash {
+  display: none;
+}
+
+html.startup-splash-pending .startup-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: var(--background);
+  animation: startupSplashOut 1500ms linear both;
+}
+
+@keyframes startupSplashOut {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.startup-splash__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-6);
+  text-align: center;
+  user-select: none;
+}
+
+/* ---- Mark tile ---------------------------------------------------------- */
+
+.startup-splash__tile {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  background: var(--surface-solid);
+  box-shadow:
+    var(--shadow-sm),
+    0 0 52px 8px var(--accent-glow);
+  animation: startupSplashTileIn 420ms var(--ease-out-soft) both;
+}
+
+@keyframes startupSplashTileIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.startup-splash__mark {
+  width: 38px;
+  height: 38px;
+  overflow: visible;
+}
+
+.startup-splash__stroke {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* Path length ≈ 55.95 — keep the dash long enough to avoid a second dash. */
+  stroke-dasharray: 56;
+  stroke-dashoffset: 56;
+  animation: startupSplashDraw 600ms var(--ease-out-soft) 80ms both;
+}
+
+@keyframes startupSplashDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.startup-splash__node {
+  fill: var(--surface-solid);
+  stroke: var(--accent);
+  stroke-width: 1.65;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: startupSplashNodeIn 320ms var(--ease-spring) both;
+}
+
+@keyframes startupSplashNodeIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ---- Type --------------------------------------------------------------- */
+
+.startup-splash__wordmark {
+  margin: 18px 0 0;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: var(--foreground);
+  opacity: 0;
+  animation: startupSplashRise 420ms var(--ease-out-soft) 380ms both;
+}
+
+.startup-splash__subtitle {
+  margin: 6px 0 0;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--muted);
+  opacity: 0;
+  animation: startupSplashRise 380ms var(--ease-out-soft) 480ms both;
+}
+
+@keyframes startupSplashRise {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---- Progress hairline --------------------------------------------------- */
+
+.startup-splash__track {
+  position: relative;
+  overflow: hidden;
+  width: 84px;
+  height: 2px;
+  margin-top: 20px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  opacity: 0;
+  animation: startupSplashFadeIn 300ms ease-out 420ms both;
+}
+
+@keyframes startupSplashFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.startup-splash__track-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: startupSplashFill 640ms cubic-bezier(0.3, 0.7, 0.2, 1) 480ms both;
+}
+
+@keyframes startupSplashFill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes startupSplashReducedOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* ---- Reduced motion -----------------------------------------------------
+   Show the finished composition at once and let the shell take over after a
+   short beat (the component unmounts sooner). The layer keeps a hard-disappear
+   animation as a CSS-only safety net in case it never hydrates. */
+@media (prefers-reduced-motion: reduce) {
+  html.startup-splash-pending .startup-splash {
+    animation: startupSplashReducedOut 600ms steps(1, end) both !important;
+  }
+
+  .startup-splash__tile,
+  .startup-splash__stroke,
+  .startup-splash__node,
+  .startup-splash__wordmark,
+  .startup-splash__subtitle,
+  .startup-splash__track,
+  .startup-splash__track-fill {
+    animation: none !important;
+  }
+
+  .startup-splash__stroke {
+    stroke-dashoffset: 0;
+  }
+
+  .startup-splash__tile,
+  .startup-splash__node,
+  .startup-splash__wordmark,
+  .startup-splash__subtitle,
+  .startup-splash__track {
+    opacity: 1;
+    transform: none;
+  }
+
+  .startup-splash__track-fill {
+    transform: scaleX(1);
+  }
+}
