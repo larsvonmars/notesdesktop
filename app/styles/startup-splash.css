@@ -1,17 +1,27 @@
 /* ==========================================================================
-   MindViz Notes — Startup splash
+   MindViz Notes — Startup splash + workspace hand-off
    --------------------------------------------------------------------------
-   A once-per-session cold-start moment: the mark is drawn, the wordmark settles
-   in and a hairline fills, then the whole layer dissolves into the workspace.
+   A once-per-session cold-start sequence:
+
+     backdrop grid + halo breathe in, the mark's tile lands, the M draws itself,
+     mind-map satellites grow outward, the wordmark rises letter by letter, a
+     hairline fills, a pulse ring leaves the tile — then the whole stage zooms
+     away while the workspace panes slide into place underneath.
 
    Visibility is gated by `html.startup-splash-pending`, which the boot script
    in `app/layout.tsx` adds before first paint for fresh sessions only. The
    markup is always rendered so the first frame is covered; without the class
    the stylesheet keeps it out of the way.
 
+   The workspace hand-off is gated separately by `html.startup-reveal`, which
+   StartupSplash adds while the splash is dissolving and removes once mounted
+   panes have had time to animate.
+
    Everything is CSS-driven: the layer fades itself out even if React never
    hydrates, and `pointer-events: none` means it can never swallow a click.
    ========================================================================== */
+
+/* ---- Layer -------------------------------------------------------------- */
 
 .startup-splash {
   display: none;
@@ -23,15 +33,19 @@ html.startup-splash-pending .startup-splash {
   z-index: 200;
   display: grid;
   place-items: center;
+  overflow: hidden;
   pointer-events: none;
   background: var(--background);
-  animation: startupSplashOut 1500ms linear both;
+  animation: startupSplashOut 2400ms linear both;
 }
 
 @keyframes startupSplashOut {
   0%,
-  80% {
+  79% {
     opacity: 1;
+  }
+  96% {
+    opacity: 0;
   }
   100% {
     opacity: 0;
@@ -39,18 +53,207 @@ html.startup-splash-pending .startup-splash {
   }
 }
 
+/* A whisper of paper: dot grid fading out toward the edges. */
+.startup-splash__grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.35px);
+  background-size: 26px 26px;
+  -webkit-mask-image: radial-gradient(circle at 50% calc(50% - 33px), #000 0%, transparent 58%);
+  mask-image: radial-gradient(circle at 50% calc(50% - 33px), #000 0%, transparent 58%);
+  opacity: 0;
+  animation: startupSplashGridIn 900ms var(--ease-out-soft) both;
+}
+
+@keyframes startupSplashGridIn {
+  from {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+  to {
+    opacity: 0.32;
+    transform: scale(1);
+  }
+}
+
+/* Warm olive halo behind the mark. */
+.startup-splash__glow {
+  position: absolute;
+  top: calc(50% - 33px);
+  left: 50%;
+  width: 480px;
+  height: 480px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent-glow) 0%, transparent 60%);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  animation: startupSplashGlowIn 1400ms var(--ease-out-soft) both;
+}
+
+@keyframes startupSplashGlowIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.82);
+  }
+  to {
+    opacity: 0.55;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* ---- Stage -------------------------------------------------------------- */
+
 .startup-splash__stage {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: var(--space-6);
   text-align: center;
   user-select: none;
+  animation: startupSplashStageOut 240ms var(--ease-in-soft) 1900ms both;
 }
 
-/* ---- Mark tile ---------------------------------------------------------- */
+@keyframes startupSplashStageOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+/* ---- Mark area ---------------------------------------------------------- */
+
+.startup-splash__mark-area {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+
+/* The opening mind map, centred on the tile and reaching past it. */
+.startup-splash__constellation {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(400px, 86vw);
+  aspect-ratio: 1;
+  overflow: visible;
+  transform: translate(-50%, -50%);
+}
+
+.startup-splash__link {
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  animation: startupSplashLinkDraw 700ms var(--ease-out-soft) both;
+}
+
+@keyframes startupSplashLinkDraw {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  18% {
+    opacity: 0.4;
+  }
+  100% {
+    opacity: 0.4;
+    stroke-dashoffset: 0;
+  }
+}
+
+.startup-splash__satellite {
+  fill: var(--surface-solid);
+  stroke: var(--accent);
+  stroke-width: 1.3;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: startupSplashSatelliteIn 380ms var(--ease-spring) both;
+}
+
+@keyframes startupSplashSatelliteIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Soft bloom as the scene dissolves. */
+.startup-splash__bloom {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 200px;
+  height: 200px;
+  margin: -100px 0 0 -100px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent-glow) 0%, transparent 68%);
+  opacity: 0;
+  animation: startupSplashBloom 620ms var(--ease-out-soft) 1880ms both;
+}
+
+@keyframes startupSplashBloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  35% {
+    opacity: 0.85;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+/* Pulse ring at the lock-up moment. */
+.startup-splash__pulse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border: 1px solid var(--accent);
+  border-radius: 19px;
+  opacity: 0;
+  animation: startupSplashPulse 1200ms var(--ease-out-soft) 1550ms both;
+}
+
+@keyframes startupSplashPulse {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+/* ---- Tile + M mark ------------------------------------------------------ */
 
 .startup-splash__tile {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: 64px;
@@ -61,15 +264,19 @@ html.startup-splash-pending .startup-splash {
   box-shadow:
     var(--shadow-sm),
     0 0 52px 8px var(--accent-glow);
-  animation: startupSplashTileIn 420ms var(--ease-out-soft) both;
+  animation: startupSplashTileIn 460ms var(--ease-spring) 80ms both;
 }
 
 @keyframes startupSplashTileIn {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(6px) scale(0.9);
+    transform: translateY(8px) scale(0.86);
   }
-  to {
+  62% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+  100% {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
@@ -90,7 +297,7 @@ html.startup-splash-pending .startup-splash {
   /* Path length ≈ 55.95 — keep the dash long enough to avoid a second dash. */
   stroke-dasharray: 56;
   stroke-dashoffset: 56;
-  animation: startupSplashDraw 600ms var(--ease-out-soft) 80ms both;
+  animation: startupSplashDraw 600ms var(--ease-out-soft) 160ms both;
 }
 
 @keyframes startupSplashDraw {
@@ -124,56 +331,91 @@ html.startup-splash-pending .startup-splash {
   }
 }
 
-/* ---- Type --------------------------------------------------------------- */
+/* ---- Wordmark ----------------------------------------------------------- */
 
 .startup-splash__wordmark {
-  margin: 18px 0 0;
+  display: flex;
+  justify-content: center;
+  margin: 20px 0 0;
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.3;
+  white-space: pre;
   color: var(--foreground);
-  opacity: 0;
-  animation: startupSplashRise 420ms var(--ease-out-soft) 380ms both;
 }
 
+.startup-splash__letter {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(0.5em);
+  filter: blur(4px);
+  animation: startupSplashLetterIn 480ms var(--ease-out-soft) both;
+}
+
+@keyframes startupSplashLetterIn {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+/* ---- Subtitle ----------------------------------------------------------- */
+
 .startup-splash__subtitle {
-  margin: 6px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  animation: startupSplashFadeIn 420ms ease-out 1020ms both;
+}
+
+.startup-splash__subtitle-text {
   font-family: var(--font-ui);
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   line-height: 1.4;
   text-transform: uppercase;
   color: var(--muted);
   opacity: 0;
-  animation: startupSplashRise 380ms var(--ease-out-soft) 480ms both;
+  animation: startupSplashRise 380ms var(--ease-out-soft) 1030ms both;
+}
+
+.startup-splash__rule {
+  width: 18px;
+  height: 1px;
+  background: var(--border-strong);
+  opacity: 0.5;
+  transform: scaleX(0);
+  animation: startupSplashRuleIn 500ms var(--ease-out-soft) 1100ms both;
+}
+
+.startup-splash__rule--left {
+  transform-origin: right center;
+}
+
+.startup-splash__rule--right {
+  transform-origin: left center;
+}
+
+@keyframes startupSplashRuleIn {
+  to {
+    transform: scaleX(1);
+  }
 }
 
 @keyframes startupSplashRise {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
-}
-
-/* ---- Progress hairline --------------------------------------------------- */
-
-.startup-splash__track {
-  position: relative;
-  overflow: hidden;
-  width: 84px;
-  height: 2px;
-  margin-top: 20px;
-  border-radius: 999px;
-  background: var(--border-subtle);
-  opacity: 0;
-  animation: startupSplashFadeIn 300ms ease-out 420ms both;
 }
 
 @keyframes startupSplashFadeIn {
@@ -185,14 +427,28 @@ html.startup-splash-pending .startup-splash {
   }
 }
 
+/* ---- Progress hairline -------------------------------------------------- */
+
+.startup-splash__track {
+  position: relative;
+  overflow: hidden;
+  width: 96px;
+  height: 2px;
+  margin-top: 22px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  opacity: 0;
+  animation: startupSplashFadeIn 360ms ease-out 950ms both;
+}
+
 .startup-splash__track-fill {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--accent);
+  background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 70%, var(--accent-strong) 100%);
   transform: scaleX(0);
   transform-origin: left center;
-  animation: startupSplashFill 640ms cubic-bezier(0.3, 0.7, 0.2, 1) 480ms both;
+  animation: startupSplashFill 780ms cubic-bezier(0.32, 0.72, 0.2, 1) 1050ms both;
 }
 
 @keyframes startupSplashFill {
@@ -201,14 +457,112 @@ html.startup-splash-pending .startup-splash {
   }
 }
 
-@keyframes startupSplashReducedOut {
+.startup-splash__track-spark {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  margin-left: -1.5px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  box-shadow:
+    0 0 0 1.5px var(--accent-light),
+    0 0 10px 3px var(--accent-glow);
+  opacity: 0;
+  animation:
+    startupSplashSparkIn 200ms ease-out 1020ms both,
+    startupSplashSpark 780ms cubic-bezier(0.32, 0.72, 0.2, 1) 1050ms both;
+}
+
+@keyframes startupSplashSpark {
+  to {
+    transform: translateX(95px);
+  }
+}
+
+@keyframes startupSplashSparkIn {
   from {
-    opacity: 1;
+    opacity: 0;
   }
   to {
-    opacity: 0;
-    visibility: hidden;
+    opacity: 1;
   }
+}
+
+/* ==========================================================================
+   Workspace hand-off
+   --------------------------------------------------------------------------
+   `html.startup-reveal` is set by StartupSplash as the stage starts to
+   dissolve and cleared ~1.3s later. Panes that mount inside that window
+   animate in as well, so a slow first load still feels choreographed.
+   ========================================================================== */
+
+@keyframes startupPaneInLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes startupPaneInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes startupRowIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+html.startup-reveal .workspace-shell__navigator {
+  animation: startupPaneInLeft 620ms var(--ease-out-soft) both;
+}
+
+html.startup-reveal .workspace-shell__content {
+  animation: startupPaneInUp 680ms var(--ease-out-soft) 60ms both;
+}
+
+html.startup-reveal .workspace-shell__mobile-bar {
+  animation: startupPaneInUp 620ms var(--ease-out-soft) 120ms both;
+}
+
+html.startup-reveal .workspace-skeleton__navigator {
+  animation: startupPaneInLeft 560ms var(--ease-out-soft) both;
+}
+
+html.startup-reveal .workspace-skeleton__document,
+html.startup-reveal .workspace-skeleton__mobile-bar {
+  animation: startupPaneInUp 620ms var(--ease-out-soft) 60ms both;
+}
+
+/* Rows cascade in behind their pane; delays come from the components. */
+html.startup-reveal .workspace-skeleton__notes > *,
+html.startup-reveal .workspace-skeleton__library > * {
+  animation: startupRowIn 460ms var(--ease-out-soft) both;
+}
+
+/* The document's text lines shimmer, so the group rises as one instead of
+   replacing each block's shimmer animation. */
+html.startup-reveal .workspace-skeleton__lines {
+  animation: startupRowIn 520ms var(--ease-out-soft) 120ms both;
 }
 
 /* ---- Reduced motion -----------------------------------------------------
@@ -220,30 +574,87 @@ html.startup-splash-pending .startup-splash {
     animation: startupSplashReducedOut 600ms steps(1, end) both !important;
   }
 
+  .startup-splash__grid,
+  .startup-splash__glow,
+  .startup-splash__stage,
   .startup-splash__tile,
   .startup-splash__stroke,
   .startup-splash__node,
-  .startup-splash__wordmark,
+  .startup-splash__link,
+  .startup-splash__satellite,
+  .startup-splash__letter,
   .startup-splash__subtitle,
+  .startup-splash__subtitle-text,
+  .startup-splash__rule,
   .startup-splash__track,
-  .startup-splash__track-fill {
+  .startup-splash__track-fill,
+  .startup-splash__track-spark,
+  .startup-splash__pulse,
+  .startup-splash__bloom {
     animation: none !important;
   }
 
-  .startup-splash__stroke {
-    stroke-dashoffset: 0;
+  .startup-splash__grid {
+    opacity: 0.38;
+    transform: none;
   }
 
-  .startup-splash__tile,
-  .startup-splash__node,
-  .startup-splash__wordmark,
-  .startup-splash__subtitle,
-  .startup-splash__track {
+  .startup-splash__glow {
+    opacity: 0.85;
+    transform: translate(-50%, -50%);
+  }
+
+  .startup-splash__stage {
     opacity: 1;
     transform: none;
   }
 
+  .startup-splash__tile,
+  .startup-splash__node,
+  .startup-splash__satellite,
+  .startup-splash__letter,
+  .startup-splash__subtitle,
+  .startup-splash__subtitle-text {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+
+  .startup-splash__stroke,
+  .startup-splash__link {
+    stroke-dashoffset: 0;
+  }
+
+  .startup-splash__link {
+    opacity: 0.4;
+  }
+
+  .startup-splash__rule,
   .startup-splash__track-fill {
     transform: scaleX(1);
+  }
+
+  .startup-splash__track {
+    opacity: 1;
+  }
+
+  .startup-splash__track-spark {
+    opacity: 1;
+    transform: translateX(95px);
+  }
+
+  .startup-splash__pulse,
+  .startup-splash__bloom {
+    opacity: 0;
+  }
+}
+
+@keyframes startupSplashReducedOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
   }
 }

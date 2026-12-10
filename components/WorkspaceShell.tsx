@@ -1644,7 +1644,7 @@ function WorkspaceContent() {
 
   return (
     <div
-      className="relative flex h-[100dvh] min-h-screen w-full overflow-hidden text-foreground"
+      className="workspace-shell-root relative flex h-[100dvh] min-h-screen w-full overflow-hidden text-foreground"
       onTouchStartCapture={(event) => {
         if (!isMobile || workspaceNavOpen || event.touches.length !== 1) return
         const touch = event.touches[0]
@@ -1686,7 +1686,7 @@ function WorkspaceContent() {
       </Navigator>
 
       {/* Content column — no global toolbar: each view owns its page header. */}
-      <div className="relative z-10 flex h-full min-w-0 flex-1 flex-col pb-[calc(var(--mobile-bar-height)+var(--sab))] md:pb-0">
+      <div className="workspace-shell__content relative z-10 flex h-full min-w-0 flex-1 flex-col pb-[calc(var(--mobile-bar-height)+var(--sab))] md:pb-0">
 
         <main id="main-content" className="relative min-h-0 flex-1 overflow-hidden">
           {activeView === 'welcome' && (
@@ -1871,6 +1871,7 @@ function WorkspaceContent() {
 
       <MobileTabBar
         activeView={activeView}
+        className="workspace-shell__mobile-bar"
         onNavigate={(view) => {
           // On a phone, tapping "Notes" while a note is open returns to the list
           // instead of leaving the user stranded inside the editor.

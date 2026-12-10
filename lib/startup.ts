@@ -13,6 +13,12 @@ export const STARTUP_SPLASH_SESSION_KEY = 'notesdesktop:startup-splash'
 /** Added to <html> by the boot script when this load should animate. */
 export const STARTUP_SPLASH_PENDING_CLASS = 'startup-splash-pending'
 
+/**
+ * Added to <html> while the splash dissolves so workspace panes can slide in
+ * behind it; removed once the hand-off window closes.
+ */
+export const STARTUP_REVEAL_CLASS = 'startup-reveal'
+
 const STARTUP_SPLASH_PLAYED_VALUE = 'played'
 
 /**

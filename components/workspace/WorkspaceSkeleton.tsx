@@ -12,7 +12,7 @@ const DOC_LINE_WIDTHS = [96, 88, 92, 74, 90, 63]
 export default function WorkspaceSkeleton() {
   return (
     <div
-      className="relative flex h-screen w-full overflow-hidden text-foreground"
+      className="workspace-skeleton relative flex h-screen w-full overflow-hidden text-foreground"
       role="status"
       aria-busy="true"
     >
@@ -22,7 +22,7 @@ export default function WorkspaceSkeleton() {
       {/* Navigator */}
       <div
         aria-hidden="true"
-        className="relative z-10 hidden h-full w-[var(--navigator-width,288px)] shrink-0 flex-col border-r border-border bg-surface md:flex"
+        className="workspace-skeleton__navigator relative z-10 hidden h-full w-[var(--navigator-width,288px)] shrink-0 flex-col border-r border-border bg-surface md:flex"
       >
         <div className="flex items-center gap-2 px-2.5 pb-2 pt-2.5">
           <div className="skeleton-shimmer h-6 w-6 rounded-md" />
@@ -53,9 +53,13 @@ export default function WorkspaceSkeleton() {
             <div className="skeleton-shimmer h-2.5 w-12 rounded-full" />
             <div className="skeleton-shimmer h-2.5 w-3 rounded-full" />
           </div>
-          <div className="space-y-1">
+          <div className="workspace-skeleton__notes space-y-1">
             {NOTE_ROW_WIDTHS.map((width, index) => (
-              <div key={index} className="flex items-center gap-2 px-1 py-1.5">
+              <div
+                key={index}
+                className="flex items-center gap-2 px-1 py-1.5"
+                style={{ animationDelay: `${0.08 + index * 0.04}s` }}
+              >
                 <div className="skeleton-shimmer h-8 w-8 shrink-0 rounded-[9px]" />
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div
@@ -67,9 +71,13 @@ export default function WorkspaceSkeleton() {
               </div>
             ))}
           </div>
-          <div className="mt-4 space-y-3 border-t border-border px-1 pt-3">
+          <div className="workspace-skeleton__library mt-4 space-y-3 border-t border-border px-1 pt-3">
             {LIBRARY_ROW_WIDTHS.slice(0, 3).map((width, index) => (
-              <div key={index} className="flex items-center gap-2">
+              <div
+                key={index}
+                className="flex items-center gap-2"
+                style={{ animationDelay: `${0.2 + index * 0.04}s` }}
+              >
                 <div className="skeleton-shimmer h-3.5 w-3.5 shrink-0 rounded" />
                 <div
                   className="skeleton-shimmer h-3 rounded-full opacity-70"
@@ -85,7 +93,7 @@ export default function WorkspaceSkeleton() {
       <main
         id="main-content"
         aria-hidden="true"
-        className="relative z-10 min-w-0 flex-1 overflow-hidden p-2 sm:p-3"
+        className="workspace-skeleton__document relative z-10 min-w-0 flex-1 overflow-hidden p-2 sm:p-3"
       >
         <div className="glass-card flex h-full flex-col rounded-lg p-5 sm:p-8">
           <div className="flex items-center gap-2">
@@ -95,7 +103,7 @@ export default function WorkspaceSkeleton() {
           </div>
           <div className="skeleton-shimmer mt-6 h-8 w-3/4 rounded-full sm:h-9" />
           <div className="skeleton-shimmer mt-2.5 h-8 w-1/2 rounded-full opacity-70" />
-          <div className="mt-8 space-y-3">
+          <div className="workspace-skeleton__lines mt-8 space-y-3">
             {DOC_LINE_WIDTHS.map((width, index) => (
               <div
                 key={index}
@@ -110,7 +118,7 @@ export default function WorkspaceSkeleton() {
       {/* Mobile tab bar */}
       <div
         aria-hidden="true"
-        className="fixed inset-x-0 bottom-0 z-40 flex min-h-[var(--mobile-bar-height,60px)] items-center justify-around border-t border-border bg-surface px-4 pb-[var(--sab)] md:hidden"
+        className="workspace-skeleton__mobile-bar fixed inset-x-0 bottom-0 z-40 flex min-h-[var(--mobile-bar-height,60px)] items-center justify-around border-t border-border bg-surface px-4 pb-[var(--sab)] md:hidden"
       >
         {Array.from({ length: 5 }).map((_, index) => (
           <div key={index} className="flex flex-col items-center gap-1.5">

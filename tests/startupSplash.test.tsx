@@ -1,8 +1,10 @@
-import React from 'react'
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import StartupSplash from '@/components/shell/StartupSplash'
 import {
+  STARTUP_REVEAL_CLASS,
   STARTUP_SPLASH_BOOT_SCRIPT,
   STARTUP_SPLASH_PENDING_CLASS,
   STARTUP_SPLASH_SESSION_KEY,
@@ -44,15 +46,22 @@ function pending(): boolean {
 }
 
 describe('startup splash', () => {
-  it('announces startup and renders the brand mark', () => {
+  it('announces startup and renders the whole scene', () => {
     const html = renderToStaticMarkup(<StartupSplash />)
 
     expect(html).toContain('role="status"')
     expect(html).toContain('Starting MindViz Notes')
     expect(html).toContain('MindViz Notes')
     expect(html).toContain('Getting your workspace ready')
+
+    // Mark, opening mind map, wordmark and progress are all present.
     expect(html).toContain('startup-splash__stroke')
     expect(html.match(/startup-splash__node/g)).toHaveLength(5)
+    expect(html.match(/startup-splash__link/g)).toHaveLength(5)
+    expect(html.match(/startup-splash__satellite/g)).toHaveLength(5)
+    expect(html.match(/startup-splash__letter/g)).toHaveLength(13)
+    expect(html).toContain('startup-splash__track-spark')
+    expect(html).toContain('startup-splash__pulse')
   })
 
   it('remembers that the animation already played', () => {
@@ -110,5 +119,81 @@ describe('startup splash boot script', () => {
     window.history.replaceState({}, '', '/')
     runBootScript()
     expect(pending()).toBe(false)
+  })
+})
+
+describe('startup splash timeline', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.stubGlobal('sessionStorage', createMemoryStorage())
+    document.documentElement.className = ''
+    document.documentElement.classList.add(STARTUP_SPLASH_PENDING_CLASS)
+    ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+      true
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    document.documentElement.className = ''
+    document.body.innerHTML = ''
+  })
+
+  it('plays, hands off to the workspace, then cleans up', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(<StartupSplash />)
+    })
+
+    expect(container.querySelector('.startup-splash')).not.toBeNull()
+    expect(window.sessionStorage.getItem(STARTUP_SPLASH_SESSION_KEY)).toBe('played')
+
+    // The workspace hand-off starts while the stage is still dissolving.
+    act(() => {
+      vi.advanceTimersByTime(1900)
+    })
+    expect(document.documentElement.classList.contains(STARTUP_REVEAL_CLASS)).toBe(true)
+    expect(document.documentElement.classList.contains(STARTUP_SPLASH_PENDING_CLASS)).toBe(true)
+
+    // The layer is gone at the end of the timeline.
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(document.documentElement.classList.contains(STARTUP_SPLASH_PENDING_CLASS)).toBe(false)
+    expect(container.querySelector('.startup-splash')).toBeNull()
+
+    // The hand-off window closes afterwards.
+    act(() => {
+      vi.advanceTimersByTime(800)
+    })
+    expect(document.documentElement.classList.contains(STARTUP_REVEAL_CLASS)).toBe(false)
+
+    act(() => root.unmount())
+    container.remove()
+  })
+
+  it('does nothing when this session already played', () => {
+    markStartupSplashPlayed()
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(<StartupSplash />)
+    })
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    expect(document.documentElement.classList.contains(STARTUP_REVEAL_CLASS)).toBe(false)
+    expect(document.documentElement.classList.contains(STARTUP_SPLASH_PENDING_CLASS)).toBe(true)
+    expect(container.querySelector('.startup-splash')).not.toBeNull()
+
+    act(() => root.unmount())
+    container.remove()
   })
 })

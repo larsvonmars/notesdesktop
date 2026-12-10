@@ -261,7 +261,7 @@ export default function Navigator({
         aria-label="Workspace navigation"
         aria-hidden={collapsed || undefined}
         className={cn(
-          'relative z-20 h-full shrink-0 flex-col overflow-visible border-r border-border bg-surface transition-[width] duration-300 ease-soft',
+          'workspace-shell__navigator relative z-20 h-full shrink-0 flex-col overflow-visible border-r border-border bg-surface transition-[width] duration-300 ease-soft',
           collapsed ? 'hidden' : 'flex w-[var(--navigator-width)]'
         )}
       >

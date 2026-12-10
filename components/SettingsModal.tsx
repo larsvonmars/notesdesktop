@@ -1,9 +1,18 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useAuth } from '@/lib/auth-context'
 import { supabase } from '@/lib/supabase'
+import { useToast } from '@/components/ToastProvider'
 import {
   readGrammarEnabledPreference,
   setGrammarEnabledPreference,
@@ -12,11 +21,24 @@ import {
   readWelcomeOnStartupPreference,
   setWelcomeOnStartupPreference,
 } from '@/lib/workspace/preferences'
-import { Flame, GraduationCap, Palette, PenLine, Rocket, Settings2, User, Zap, type LucideProps } from 'lucide-react'
+import {
+  Copy,
+  Flame,
+  GraduationCap,
+  LogOut,
+  Palette,
+  PenLine,
+  Rocket,
+  Settings2,
+  User,
+  Zap,
+  type LucideProps,
+} from 'lucide-react'
 import ThemeSelector from './ThemeSelector'
 import { useLearning } from '@/lib/learn/context'
 import { updateStudyPreferences } from '@/lib/learn/stats'
-import BaseModal, { ModalHeader, ModalTitle } from './BaseModal'
+import { Button } from '@/components/ui/Button'
+import BaseModal, { ModalFooter, ModalHeader, ModalTitle } from './BaseModal'
 
 interface SettingsModalProps {
   isOpen: boolean
@@ -45,19 +67,13 @@ const SETTINGS_SECTIONS: ReadonlyArray<{
 
 type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']
 
-const metaLabelClass = 'text-[11px] font-medium uppercase tracking-[0.08em] text-muted'
-
 const fieldClass =
-  'glass-input h-11 w-full rounded-xl px-3.5 text-sm text-foreground placeholder:text-muted'
+  'glass-input h-9 w-full rounded-md px-3 text-[13px] text-foreground placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-50'
 
-const primaryActionClass =
-  'glass-btn-primary inline-flex h-11 shrink-0 items-center justify-center rounded-md px-4 text-[13px] text-accent-foreground transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50'
+const panelTabId = (id: SettingsSectionId) => `settings-tab-${id}`
+const panelRegionId = (id: SettingsSectionId) => `settings-panel-${id}`
 
-const wideActionClass =
-  'glass-btn inline-flex h-11 w-full items-center justify-center rounded-md px-4 text-[13px] font-medium text-foreground transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50'
-
-const dangerWideActionClass =
-  'inline-flex h-11 w-full items-center justify-center rounded-md border border-border px-4 text-[13px] font-medium text-danger transition-colors duration-150 hover:bg-danger-light disabled:cursor-not-allowed disabled:opacity-50'
+/* ─── Small building blocks ─────────────────────────────────────────── */
 
 function SectionHeading({
   icon: Icon,
@@ -66,66 +82,164 @@ function SectionHeading({
 }: {
   icon: ComponentType<LucideProps>
   title: string
-  description?: string
+  description: string
 }) {
   return (
-    <div className="mb-3 flex items-start gap-2.5">
-      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-sunken)] text-muted">
-        <Icon size={14} strokeWidth={1.9} aria-hidden />
-      </span>
+    <div className="mb-5">
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--accent-light)] text-accent">
+          <Icon size={15} strokeWidth={1.9} aria-hidden />
+        </span>
+        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
+      </div>
+      <p className="mt-2 text-[13px] leading-5 text-muted">{description}</p>
+    </div>
+  )
+}
+
+/**
+ * A labelled card that groups related rows. Dividers between rows replace the
+ * old pattern of one outlined card per setting, so a panel reads as a few
+ * clear blocks instead of a stack of competing borders.
+ */
+function SettingsGroup({
+  title,
+  children,
+  tone = 'default',
+}: {
+  title: string
+  children: ReactNode
+  tone?: 'default' | 'danger'
+}) {
+  const isDanger = tone === 'danger'
+  return (
+    <section aria-labelledby={`settings-group-${title.replace(/\s+/g, '-').toLowerCase()}`}>
+      <h4
+        id={`settings-group-${title.replace(/\s+/g, '-').toLowerCase()}`}
+        className={[
+          'mb-2 px-1 text-[11px] font-semibold uppercase tracking-[0.08em]',
+          isDanger ? 'text-danger' : 'text-muted',
+        ].join(' ')}
+      >
+        {title}
+      </h4>
+      <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+        <div className="divide-y divide-[var(--border)]">{children}</div>
+      </div>
+    </section>
+  )
+}
+
+/** Label/description on the left, control on the right; stacks on phones. */
+function SettingsRow({
+  title,
+  description,
+  htmlFor,
+  children,
+  stacked = false,
+}: {
+  title: string
+  description?: string
+  htmlFor?: string
+  children: ReactNode
+  /** Keep the control on its own line — used when it needs the full width. */
+  stacked?: boolean
+}) {
+  return (
+    <div
+      className={[
+        'flex flex-col gap-3 px-4 py-3.5',
+        stacked ? '' : 'lg:flex-row lg:items-center lg:justify-between lg:gap-6',
+      ].join(' ')}
+    >
       <div className="min-w-0">
-        <h3 className="text-[13px] font-semibold leading-5 text-foreground">{title}</h3>
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="block text-[13px] font-medium text-foreground">
+            {title}
+          </label>
+        ) : (
+          <p className="text-[13px] font-medium text-foreground">{title}</p>
+        )}
         {description && <p className="mt-0.5 text-xs leading-5 text-muted">{description}</p>}
+      </div>
+      <div className={stacked ? 'w-full' : 'w-full max-w-[460px] shrink-0 lg:w-auto lg:max-w-none'}>
+        {children}
       </div>
     </div>
   )
 }
 
-function ToggleRow({
+function Toggle({
   label,
-  title,
-  description,
   checked,
   onClick,
+  disabled = false,
 }: {
   label: string
-  title: string
-  description: string
   checked: boolean
   onClick: () => void
+  disabled?: boolean
 }) {
   return (
-    <div className="glass flex items-start justify-between gap-4 rounded-2xl p-4">
-      <div className="min-w-0">
-        <p className="text-[13px] font-medium text-foreground">{title}</p>
-        <p className="mt-1 text-xs leading-5 text-muted">{description}</p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={onClick}
-        className={`focus-ring relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-200 ${
-          checked
-            ? 'border-transparent bg-accent'
-            : 'border-[var(--border-strong)] bg-[var(--surface-sunken)]'
-        }`}
-      >
-        <span
-          className={`inline-block h-[18px] w-[18px] transform rounded-full bg-[var(--accent-contrast)] shadow-sm transition-transform duration-200 ${
-            checked ? 'translate-x-[22px]' : 'translate-x-[3px]'
-          }`}
-        />
-      </button>
-    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={[
+        'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-200',
+        // Widen the touch target without changing the visual size of the switch.
+        "before:absolute before:-inset-2.5 before:content-['']",
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        checked
+          ? 'border-transparent bg-accent'
+          : 'border-[var(--border-strong)] bg-[var(--surface-sunken)]',
+      ].join(' ')}
+    >
+      <span
+        aria-hidden
+        className={[
+          'pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-[var(--accent-contrast)] shadow-sm transition-transform duration-200',
+          checked ? 'translate-x-[19px]' : 'translate-x-[3px]',
+        ].join(' ')}
+      />
+    </button>
   )
 }
+
+function SettingsPanel({
+  id,
+  active,
+  children,
+}: {
+  id: SettingsSectionId
+  active: boolean
+  children: ReactNode
+}) {
+  return (
+    <section
+      id={panelRegionId(id)}
+      role="tabpanel"
+      aria-labelledby={panelTabId(id)}
+      hidden={!active}
+      className="focus:outline-none"
+    >
+      {children}
+    </section>
+  )
+}
+
+/* ─── Modal ─────────────────────────────────────────────────────────── */
 
 export default function SettingsModal({ isOpen, onClose, onOpenLearn }: SettingsModalProps) {
   const isMobile = useIsMobile()
+  const toast = useToast()
   const { user, session, signOut } = useAuth()
   const { stats: learnStats, refreshStats: refreshLearnStats } = useLearning()
+
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>('account')
   const [displayName, setDisplayName] = useState('')
   const [emailDraft, setEmailDraft] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -136,20 +250,24 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
   const [isSendingReset, setIsSendingReset] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [isDeletingAccount, setIsDeletingAccount] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteConfirmationText, setDeleteConfirmationText] = useState('')
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
+  const [passwordError, setPasswordError] = useState<string | null>(null)
   const [grammarCheckEnabled, setGrammarCheckEnabled] = useState(() => readGrammarEnabledPreference())
   const [welcomeOnStartup, setWelcomeOnStartup] = useState(() => readWelcomeOnStartupPreference())
-  const [activeSection, setActiveSection] = useState<SettingsSectionId>('account')
   const [learnDailyGoal, setLearnDailyGoal] = useState(20)
   const [learnStreakReminder, setLearnStreakReminder] = useState(true)
   const [isSavingLearnPrefs, setIsSavingLearnPrefs] = useState(false)
+
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const deleteConfirmRef = useRef<HTMLDivElement | null>(null)
 
   const userEmail = user?.email ?? ''
   const displayNameFromProfile = useMemo(
-    () => (typeof user?.user_metadata?.display_name === 'string' ? user.user_metadata.display_name : ''),
+    () =>
+      typeof user?.user_metadata?.display_name === 'string' ? user.user_metadata.display_name : '',
     [user?.user_metadata?.display_name]
   )
 
@@ -159,33 +277,54 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
     setLearnStreakReminder(learnStats.streakReminderEnabled ?? true)
   }, [isOpen, learnStats])
 
-  const saveLearnPreferences = async (next: { dailyGoal?: number; streakReminder?: boolean }) => {
-    if (isSavingLearnPrefs) return
-    setIsSavingLearnPrefs(true)
-    clearMessages()
-    try {
-      await updateStudyPreferences(next)
-      await refreshLearnStats()
-      setSuccess('Learning preferences saved.')
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not save learning preferences.')
-    } finally {
-      setIsSavingLearnPrefs(false)
-    }
-  }
-
   useEffect(() => {
     if (!isOpen) return
+    setActiveSection('account')
     setDisplayName(displayNameFromProfile)
     setEmailDraft(userEmail)
     setNewPassword('')
     setConfirmPassword('')
+    setDeleteOpen(false)
     setDeleteConfirmationText('')
-    setErrorMessage(null)
-    setSuccessMessage(null)
+    setEmailError(null)
+    setPasswordError(null)
     setGrammarCheckEnabled(readGrammarEnabledPreference())
     setWelcomeOnStartup(readWelcomeOnStartupPreference())
   }, [displayNameFromProfile, isOpen, userEmail])
+
+  const selectSection = (id: SettingsSectionId) => {
+    setActiveSection(id)
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }
+
+  const openDeleteConfirm = () => {
+    setDeleteOpen(true)
+    // The expanded row is taller than the collapsed one; keep it in view.
+    requestAnimationFrame(() => {
+      deleteConfirmRef.current?.scrollIntoView({ block: 'nearest' })
+    })
+  }
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const { key } = event
+    if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(key)) return
+    event.preventDefault()
+
+    const lastIndex = SETTINGS_SECTIONS.length - 1
+    let nextIndex = index
+    if (key === 'ArrowDown' || key === 'ArrowRight') nextIndex = index === lastIndex ? 0 : index + 1
+    else if (key === 'ArrowUp' || key === 'ArrowLeft')
+      nextIndex = index === 0 ? lastIndex : index - 1
+    else if (key === 'Home') nextIndex = 0
+    else nextIndex = lastIndex
+
+    selectSection(SETTINGS_SECTIONS[nextIndex].id)
+    requestAnimationFrame(() => {
+      const tab = tabRefs.current[nextIndex]
+      tab?.focus()
+      tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    })
+  }
 
   const handleToggleGrammarCheck = () => {
     const next = !grammarCheckEnabled
@@ -200,65 +339,27 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
     setWelcomeOnStartupPreference(next)
   }
 
-  const clearMessages = () => {
-    setErrorMessage(null)
-    setSuccessMessage(null)
-  }
-
-  const setError = (message: string) => {
-    setSuccessMessage(null)
-    setErrorMessage(message)
-  }
-
-  const setSuccess = (message: string) => {
-    setErrorMessage(null)
-    setSuccessMessage(message)
-  }
-
-  const jumpToSection = (id: SettingsSectionId) => {
-    setActiveSection(id)
-    const container = scrollRef.current
-    if (!container) return
-    const target = container.querySelector<HTMLElement>(`[data-settings-section="${id}"]`)
-    if (!target) return
-    const top =
-      target.getBoundingClientRect().top -
-      container.getBoundingClientRect().top +
-      container.scrollTop -
-      8
-    const reduceMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    container.scrollTo({ top, behavior: reduceMotion ? 'auto' : 'smooth' })
-  }
-
-  const handleBodyScroll = (event: React.UIEvent<HTMLDivElement>) => {
-    const container = event.currentTarget
-    // The last section may never reach the top of the viewport, so pin the
-    // highlight to it once the panel is scrolled to the end.
-    const atBottom =
-      container.scrollTop + container.clientHeight >= container.scrollHeight - 4
-    if (atBottom) {
-      const last = SETTINGS_SECTIONS[SETTINGS_SECTIONS.length - 1].id
-      setActiveSection((current) => (current === last ? current : last))
-      return
+  const saveLearnPreferences = async (next: { dailyGoal?: number; streakReminder?: boolean }) => {
+    if (isSavingLearnPrefs) return
+    setIsSavingLearnPrefs(true)
+    try {
+      await updateStudyPreferences(next)
+      await refreshLearnStats()
+      toast.push({ title: 'Learning preferences saved', variant: 'success' })
+    } catch (error) {
+      toast.push({
+        title: 'Could not save learning preferences',
+        description: error instanceof Error ? error.message : undefined,
+        variant: 'error',
+      })
+    } finally {
+      setIsSavingLearnPrefs(false)
     }
-    const containerTop = container.getBoundingClientRect().top
-    let next: SettingsSectionId = SETTINGS_SECTIONS[0].id
-    for (const section of SETTINGS_SECTIONS) {
-      const target = container.querySelector<HTMLElement>(`[data-settings-section="${section.id}"]`)
-      if (target && target.getBoundingClientRect().top - containerTop <= 64) {
-        next = section.id
-      }
-    }
-    setActiveSection((current) => (current === next ? current : next))
   }
 
   const handleSaveProfile = async () => {
-    clearMessages()
-
     if (!user) {
-      setError('You need to be signed in to update your profile.')
+      toast.push({ title: 'Sign in to update your profile', variant: 'error' })
       return
     }
 
@@ -266,37 +367,39 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
     try {
       const normalizedDisplayName = displayName.trim()
       const { error } = await supabase.auth.updateUser({
-        data: {
-          display_name: normalizedDisplayName || null,
-        },
+        data: { display_name: normalizedDisplayName || null },
       })
 
       if (error) {
-        setError(error.message)
+        toast.push({ title: 'Could not update profile', description: error.message, variant: 'error' })
         return
       }
 
-      setSuccess('Profile updated successfully.')
+      toast.push({ title: 'Profile updated', variant: 'success' })
     } finally {
       setIsSavingProfile(false)
     }
   }
 
   const handleUpdateEmail = async () => {
-    clearMessages()
+    setEmailError(null)
 
     if (!user) {
-      setError('You need to be signed in to update your email address.')
+      toast.push({ title: 'Sign in to update your email', variant: 'error' })
       return
     }
 
     const normalizedEmail = emailDraft.trim().toLowerCase()
     if (!normalizedEmail) {
-      setError('Enter a valid email address.')
+      setEmailError('Enter your email address.')
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setEmailError('Enter a valid email address.')
       return
     }
     if (normalizedEmail === userEmail.toLowerCase()) {
-      setError('Enter a different email address to update.')
+      setEmailError('This is already your email address.')
       return
     }
 
@@ -304,29 +407,33 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
     try {
       const { error } = await supabase.auth.updateUser({ email: normalizedEmail })
       if (error) {
-        setError(error.message)
+        toast.push({ title: 'Could not update email', description: error.message, variant: 'error' })
         return
       }
 
-      setSuccess('Email update requested. Check your inbox to confirm the new address.')
+      toast.push({
+        title: 'Confirm your new email',
+        description: `We sent a confirmation link to ${normalizedEmail}.`,
+        variant: 'success',
+      })
     } finally {
       setIsUpdatingEmail(false)
     }
   }
 
   const handleUpdatePassword = async () => {
-    clearMessages()
+    setPasswordError(null)
 
     if (!user) {
-      setError('You need to be signed in to update your password.')
+      toast.push({ title: 'Sign in to update your password', variant: 'error' })
       return
     }
     if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters long.')
+      setPasswordError('Use at least 8 characters.')
       return
     }
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.')
+      setPasswordError('The passwords do not match.')
       return
     }
 
@@ -334,75 +441,92 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword })
       if (error) {
-        setError(error.message)
+        toast.push({
+          title: 'Could not update password',
+          description: error.message,
+          variant: 'error',
+        })
         return
       }
 
       setNewPassword('')
       setConfirmPassword('')
-      setSuccess('Password updated successfully.')
+      toast.push({ title: 'Password updated', variant: 'success' })
     } finally {
       setIsUpdatingPassword(false)
     }
   }
 
   const handleSendPasswordReset = async () => {
-    clearMessages()
-
     if (!userEmail) {
-      setError('No email address found for your account.')
+      toast.push({ title: 'No email address on this account', variant: 'error' })
       return
     }
 
     setIsSendingReset(true)
     try {
-      const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined
-      const { error } = await supabase.auth.resetPasswordForEmail(userEmail, {
-        redirectTo,
-      })
+      const redirectTo =
+        typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined
+      const { error } = await supabase.auth.resetPasswordForEmail(userEmail, { redirectTo })
 
       if (error) {
-        setError(error.message)
+        toast.push({
+          title: 'Could not send reset link',
+          description: error.message,
+          variant: 'error',
+        })
         return
       }
 
-      setSuccess('Password reset link sent. Check your inbox.')
+      toast.push({
+        title: 'Reset link sent',
+        description: `Check ${userEmail} for the link.`,
+        variant: 'success',
+      })
     } finally {
       setIsSendingReset(false)
     }
   }
 
   const handleSignOut = async () => {
-    clearMessages()
     setIsSigningOut(true)
     try {
       await signOut()
       onClose()
     } catch {
-      setError('Sign out failed. Please try again.')
+      toast.push({ title: 'Sign out failed', description: 'Please try again.', variant: 'error' })
     } finally {
       setIsSigningOut(false)
     }
   }
 
-  const handleDeleteAccount = async () => {
-    clearMessages()
+  const handleCopyAccountId = async () => {
+    if (!user?.id) return
+    try {
+      await navigator.clipboard.writeText(user.id)
+      toast.push({ title: 'Account ID copied', variant: 'success' })
+    } catch {
+      toast.push({ title: 'Could not copy account ID', variant: 'error' })
+    }
+  }
 
+  const handleDeleteAccount = async () => {
     if (!user) {
-      setError('You need to be signed in to delete your account.')
+      toast.push({ title: 'Sign in to delete your account', variant: 'error' })
       return
     }
 
     const accessToken = session?.access_token
     if (!accessToken) {
-      setError('Session expired. Please sign in again before deleting your account.')
+      toast.push({
+        title: 'Session expired',
+        description: 'Sign in again before deleting your account.',
+        variant: 'error',
+      })
       return
     }
 
-    if (deleteConfirmationText !== 'DELETE') {
-      setError('Type DELETE exactly to confirm account deletion.')
-      return
-    }
+    if (deleteConfirmationText !== 'DELETE') return
 
     setIsDeletingAccount(true)
     try {
@@ -423,15 +547,13 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
               'Content-Type': 'application/json',
               Authorization: `Bearer ${accessToken}`,
             },
-            body: JSON.stringify({
-              confirmationText: deleteConfirmationText,
-            }),
+            body: JSON.stringify({ confirmationText: deleteConfirmationText }),
           })
 
           const payload = (await response.json().catch(() => ({}))) as { error?: string }
 
           if (response.ok) {
-            setSuccess('Your account has been deleted.')
+            toast.push({ title: 'Your account has been deleted', variant: 'success' })
             setDeleteConfirmationText('')
             await signOut()
             onClose()
@@ -439,9 +561,7 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
           }
 
           const endpointLooksMissing = response.status === 404 || response.status === 405
-          if (endpointLooksMissing) {
-            continue
-          }
+          if (endpointLooksMissing) continue
 
           lastErrorMessage = payload.error || lastErrorMessage
           break
@@ -451,12 +571,21 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
       }
 
       if (!configuredDeleteAccountEndpoint && !supabaseEdgeDeleteAccountEndpoint) {
-        lastErrorMessage = 'Account deletion endpoint is unavailable. Set NEXT_PUBLIC_DELETE_ACCOUNT_ENDPOINT to a deployed endpoint (for static/Tauri builds).'
+        lastErrorMessage =
+          'Account deletion endpoint is unavailable. Set NEXT_PUBLIC_DELETE_ACCOUNT_ENDPOINT to a deployed endpoint (for static/Tauri builds).'
       }
 
-      setError(lastErrorMessage)
+      toast.push({
+        title: 'Could not delete account',
+        description: lastErrorMessage,
+        variant: 'error',
+      })
     } catch {
-      setError('Unable to delete account right now.')
+      toast.push({
+        title: 'Could not delete account',
+        description: 'Unable to delete account right now.',
+        variant: 'error',
+      })
     } finally {
       setIsDeletingAccount(false)
     }
@@ -464,316 +593,423 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
 
   if (!isOpen) return null
 
+  // A fixed height keeps the window from jumping as sections are switched.
   return (
     <BaseModal
       isOpen={isOpen}
       onClose={onClose}
-      size={isMobile ? 'full' : '3xl'}
-      maxHeight={isMobile ? '92vh' : '82vh'}
+      size={isMobile ? 'full' : '4xl'}
+      maxHeight={isMobile ? '92vh' : '84vh'}
+      className={isMobile ? 'h-[92vh]' : 'h-[min(84vh,720px)]'}
       zIndex={70}
     >
-        <ModalHeader onClose={onClose} closeAriaLabel="Close settings">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)] text-accent">
-            <Settings2 size={17} strokeWidth={1.9} />
-          </span>
-          <div className="min-w-0">
-            <ModalTitle>Settings</ModalTitle>
-            <p className="mt-0.5 text-xs leading-5 text-muted">
-              Account, appearance, editor, learning and startup
-            </p>
-          </div>
-        </ModalHeader>
+      <ModalHeader onClose={onClose} closeAriaLabel="Close settings">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-light)] text-accent">
+          <Settings2 size={17} strokeWidth={1.9} aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <ModalTitle>Settings</ModalTitle>
+          <p className="mt-0.5 hidden truncate text-xs leading-5 text-muted sm:block">
+            Account, appearance, editor, learning and startup
+          </p>
+        </div>
+      </ModalHeader>
 
-        <div className="flex min-h-0 flex-1">
-          {/* Section rail (desktop) */}
-          <nav
-            aria-label="Settings sections"
-            className="hidden w-[168px] shrink-0 flex-col gap-1 border-r border-[var(--border)] bg-[var(--surface-sunken)] p-3 sm:flex"
-          >
-            {SETTINGS_SECTIONS.map(({ id, label, icon: Icon }) => {
-              const isActive = activeSection === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => jumpToSection(id)}
-                  aria-current={isActive ? 'true' : undefined}
-                  className={[
-                    'glass-row flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium',
-                    'transition-colors duration-150',
-                    isActive ? 'is-active text-foreground' : 'text-muted hover:text-foreground',
-                  ].join(' ')}
-                >
-                  <Icon
-                    size={15}
-                    strokeWidth={1.9}
-                    className={isActive ? 'text-accent' : 'text-muted'}
-                    aria-hidden
-                  />
-                  <span className="truncate">{label}</span>
-                </button>
-              )
-            })}
-          </nav>
-
-          {/* Scrollable content */}
-          <div
-            ref={scrollRef}
-            onScroll={handleBodyScroll}
-            className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6"
-          >
-            <div className="space-y-8">
-              {/* ─── Account ─── */}
-              <section data-settings-section="account" className="space-y-4">
-                <SectionHeading
-                  icon={User}
-                  title="Account"
-                  description="Your profile, sign-in details and account control."
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          aria-orientation={isMobile ? 'horizontal' : 'vertical'}
+          className={[
+            'flex shrink-0 gap-1.5 overflow-x-auto border-b border-[var(--border)] bg-[var(--surface-sunken)] px-2 py-2',
+            'overscroll-contain scroll-thin md:flex-col md:gap-0.5 md:overflow-visible md:border-b-0 md:border-r md:px-3 md:py-3',
+            'md:w-[192px]',
+          ].join(' ')}
+        >
+          {SETTINGS_SECTIONS.map(({ id, label, icon: Icon }, index) => {
+            const isActive = activeSection === id
+            return (
+              <button
+                key={id}
+                ref={(element) => {
+                  tabRefs.current[index] = element
+                }}
+                type="button"
+                role="tab"
+                id={panelTabId(id)}
+                aria-selected={isActive}
+                aria-controls={panelRegionId(id)}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => selectSection(id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                className={[
+                  'focus-ring flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] font-medium',
+                  'transition-colors duration-150',
+                  'md:w-full md:justify-start md:rounded-md md:border-transparent md:px-2.5 md:py-2',
+                  isActive
+                    ? 'border-[var(--accent)] bg-[var(--accent-light)] text-accent'
+                    : 'border-[var(--border)] bg-[var(--surface-solid)] text-muted hover:bg-[var(--surface-hover)] hover:text-foreground md:bg-transparent',
+                ].join(' ')}
+              >
+                <Icon
+                  size={15}
+                  strokeWidth={1.9}
+                  className={isActive ? 'text-accent' : 'text-muted'}
+                  aria-hidden
                 />
+                <span className="truncate">{label}</span>
+              </button>
+            )
+          })}
+        </div>
 
-                <div className="glass rounded-2xl p-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <span className={metaLabelClass}>Current Email</span>
-                    <span className="break-all text-right text-[13px] font-medium text-foreground">
-                      {userEmail || 'Not available'}
-                    </span>
-                  </div>
-                  <div className="glass-divider my-2.5" />
-                  <div className="flex items-center justify-between gap-4">
-                    <span className={metaLabelClass}>Account ID</span>
-                    <span className="break-all text-right font-mono text-[11px] text-muted">
-                      {user?.id || 'Not available'}
-                    </span>
-                  </div>
-                </div>
+        <div
+          ref={scrollRef}
+          className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 lg:px-7 lg:py-6"
+        >
+          {/* ─── Account ─── */}
+          <SettingsPanel id="account" active={activeSection === 'account'}>
+            <SectionHeading
+              icon={User}
+              title="Account"
+              description="Your profile, sign-in details and account controls."
+            />
 
-                <div className="space-y-1.5">
-                  <label htmlFor="settings-display-name" className={metaLabelClass}>
-                    Display Name
-                  </label>
-                  <div className="flex gap-2">
+            <div className="space-y-6">
+              <SettingsGroup title="Profile">
+                <SettingsRow
+                  title="Display name"
+                  description="Shown on shared notes and in the workspace."
+                  htmlFor="settings-display-name"
+                >
+                  <div className="flex w-full gap-2 lg:w-[340px]">
                     <input
                       id="settings-display-name"
                       type="text"
                       value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="How your name appears"
+                      onChange={(event) => setDisplayName(event.target.value)}
+                      placeholder="Your name"
+                      autoComplete="name"
                       className={`${fieldClass} min-w-0 flex-1`}
                     />
-                    <button
+                    <Button
+                      variant="primary"
+                      size="md"
+                      loading={isSavingProfile}
+                      disabled={!user || displayName.trim() === displayNameFromProfile.trim()}
                       onClick={handleSaveProfile}
-                      disabled={isSavingProfile || !user}
-                      className={primaryActionClass}
-                      type="button"
                     >
-                      {isSavingProfile ? 'Saving...' : 'Save'}
-                    </button>
+                      Save
+                    </Button>
                   </div>
-                </div>
+                </SettingsRow>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="settings-email" className={metaLabelClass}>
-                    Email Address
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="settings-email"
-                      type="email"
-                      value={emailDraft}
-                      onChange={(e) => setEmailDraft(e.target.value)}
-                      placeholder="name@example.com"
-                      className={`${fieldClass} min-w-0 flex-1`}
-                    />
-                    <button
-                      onClick={handleUpdateEmail}
-                      disabled={isUpdatingEmail || !user}
-                      className={primaryActionClass}
-                      type="button"
-                    >
-                      {isUpdatingEmail ? 'Updating...' : 'Update'}
-                    </button>
+                <SettingsRow
+                  title="Email address"
+                  description="Changing it requires confirmation from your inbox."
+                  htmlFor="settings-email"
+                >
+                  <div className="w-full space-y-1.5 lg:w-[340px]">
+                    <div className="flex gap-2">
+                      <input
+                        id="settings-email"
+                        type="email"
+                        inputMode="email"
+                        value={emailDraft}
+                        onChange={(event) => {
+                          setEmailDraft(event.target.value)
+                          setEmailError(null)
+                        }}
+                        placeholder="name@example.com"
+                        autoComplete="email"
+                        aria-invalid={emailError ? true : undefined}
+                        className={[
+                          fieldClass,
+                          'min-w-0 flex-1',
+                          emailError ? 'border-danger' : '',
+                        ].join(' ')}
+                      />
+                      <Button
+                        variant="primary"
+                        size="md"
+                        loading={isUpdatingEmail}
+                        disabled={!user}
+                        onClick={handleUpdateEmail}
+                      >
+                        Update
+                      </Button>
+                    </div>
+                    {emailError && (
+                      <p className="text-xs leading-5 text-danger" role="alert">
+                        {emailError}
+                      </p>
+                    )}
                   </div>
-                  <p className="text-xs leading-5 text-muted">Email updates require confirmation through your inbox.</p>
-                </div>
+                </SettingsRow>
+              </SettingsGroup>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="settings-password" className={metaLabelClass}>
-                    New Password
-                  </label>
-                  <input
-                    id="settings-password"
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="At least 8 characters"
-                    className={fieldClass}
-                  />
-                  <label htmlFor="settings-password-confirm" className={metaLabelClass}>
-                    Confirm Password
-                  </label>
-                  <div className="flex gap-2">
+              <SettingsGroup title="Password">
+                <SettingsRow
+                  title="New password"
+                  description="Use at least 8 characters. You will stay signed in."
+                >
+                  <div className="w-full space-y-2 lg:w-[340px]">
                     <input
-                      id="settings-password-confirm"
                       type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter your password"
-                      className={`${fieldClass} min-w-0 flex-1`}
+                      value={newPassword}
+                      onChange={(event) => {
+                        setNewPassword(event.target.value)
+                        setPasswordError(null)
+                      }}
+                      placeholder="New password"
+                      autoComplete="new-password"
+                      aria-label="New password"
+                      aria-invalid={passwordError ? true : undefined}
+                      className={fieldClass}
                     />
-                    <button
-                      onClick={handleUpdatePassword}
-                      disabled={isUpdatingPassword || !user}
-                      className={primaryActionClass}
-                      type="button"
-                    >
-                      {isUpdatingPassword ? 'Updating...' : 'Set'}
-                    </button>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(event) => {
+                          setConfirmPassword(event.target.value)
+                          setPasswordError(null)
+                        }}
+                        placeholder="Confirm new password"
+                        autoComplete="new-password"
+                        aria-label="Confirm new password"
+                        aria-invalid={passwordError ? true : undefined}
+                        className={`${fieldClass} min-w-0 flex-1`}
+                      />
+                      <Button
+                        variant="primary"
+                        size="md"
+                        loading={isUpdatingPassword}
+                        disabled={!user}
+                        onClick={handleUpdatePassword}
+                      >
+                        Update
+                      </Button>
+                    </div>
+                    {passwordError && (
+                      <p className="text-xs leading-5 text-danger" role="alert">
+                        {passwordError}
+                      </p>
+                    )}
                   </div>
-                  <p className="text-xs leading-5 text-muted">
-                    You can also request a reset link if you prefer changing it by email.
-                  </p>
-                </div>
+                </SettingsRow>
 
-                {(errorMessage || successMessage) && (
-                  <div
-                    role={errorMessage ? 'alert' : 'status'}
-                    className={`rounded-xl px-3.5 py-2.5 text-[13px] leading-5 ${
-                      errorMessage
-                        ? 'bg-[var(--danger-light)] text-danger'
-                        : 'bg-[var(--success-light)] text-success'
-                    }`}
-                  >
-                    {errorMessage || successMessage}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <button
+                <SettingsRow
+                  title="Forgot your password?"
+                  description={
+                    userEmail
+                      ? `We will email a reset link to ${userEmail}.`
+                      : 'Send a reset link by email.'
+                  }
+                >
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    loading={isSendingReset}
+                    disabled={!userEmail}
                     onClick={handleSendPasswordReset}
-                    disabled={isSendingReset || !userEmail}
-                    className={wideActionClass}
-                    type="button"
                   >
-                    {isSendingReset ? 'Sending...' : 'Send Reset Link'}
-                  </button>
-                  <button
+                    Send reset link
+                  </Button>
+                </SettingsRow>
+              </SettingsGroup>
+
+              <SettingsGroup title="Session">
+                <SettingsRow
+                  title="Sign out"
+                  description="End this session on this device. Your notes stay in your account."
+                >
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    icon={LogOut}
+                    loading={isSigningOut}
+                    disabled={!user}
                     onClick={handleSignOut}
-                    disabled={isSigningOut || !user}
-                    className={dangerWideActionClass}
-                    type="button"
                   >
-                    {isSigningOut ? 'Signing Out...' : 'Sign Out'}
-                  </button>
-                </div>
+                    Sign out
+                  </Button>
+                </SettingsRow>
+              </SettingsGroup>
 
-                <div className="rounded-2xl bg-[var(--danger-light)] p-4">
-                  <p className="text-[13px] font-semibold text-danger">Delete Account</p>
-                  <p className="mt-1 text-xs leading-5 text-danger">
-                    This permanently removes your account and cannot be undone.
-                  </p>
-                  <label
-                    htmlFor="settings-delete-confirm"
-                    className={`mt-3 block ${metaLabelClass} text-danger`}
-                  >
-                    Type DELETE to confirm
-                  </label>
-                  <div className="mt-1.5 flex gap-2">
-                    <input
-                      id="settings-delete-confirm"
-                      type="text"
-                      value={deleteConfirmationText}
-                      onChange={(e) => setDeleteConfirmationText(e.target.value)}
-                      placeholder="DELETE"
-                      className={`${fieldClass} min-w-0 flex-1 border-danger`}
-                    />
-                    <button
-                      onClick={handleDeleteAccount}
-                      disabled={isDeletingAccount || !user || deleteConfirmationText !== 'DELETE'}
-                      className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-danger-solid px-4 text-[13px] font-semibold text-danger-solid-foreground transition-colors duration-150 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-                      type="button"
+              <SettingsGroup title="Account details">
+                <SettingsRow title="Account ID" description="Needed when you contact support.">
+                  <div className="flex w-full items-center gap-1.5 lg:w-[340px] lg:justify-end">
+                    <span
+                      className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-muted"
+                      title={user?.id ?? undefined}
                     >
-                      {isDeletingAccount ? 'Deleting...' : 'Delete'}
-                    </button>
+                      {user?.id ?? 'Not available'}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={Copy}
+                      aria-label="Copy account ID"
+                      title="Copy account ID"
+                      disabled={!user?.id}
+                      onClick={handleCopyAccountId}
+                    />
                   </div>
-                </div>
-              </section>
+                </SettingsRow>
+              </SettingsGroup>
 
-              {/* ─── Appearance ─── */}
-              <section data-settings-section="appearance">
-                <SectionHeading
-                  icon={Palette}
-                  title="Appearance"
-                  description="Choose how MindViz Notes looks on this device."
-                />
-                <div className="glass rounded-2xl p-4">
+              <SettingsGroup title="Danger zone" tone="danger">
+                <SettingsRow
+                  title="Delete account"
+                  description="Permanently removes your account, notes and projects. This cannot be undone."
+                  stacked={deleteOpen}
+                >
+                  {deleteOpen ? (
+                    <div ref={deleteConfirmRef} className="w-full space-y-2 lg:max-w-[440px]">
+                      <label
+                        htmlFor="settings-delete-confirm"
+                        className="block text-[11px] font-medium text-muted"
+                      >
+                        Type <span className="font-semibold text-foreground">DELETE</span> to confirm
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id="settings-delete-confirm"
+                          type="text"
+                          value={deleteConfirmationText}
+                          onChange={(event) => setDeleteConfirmationText(event.target.value)}
+                          placeholder="DELETE"
+                          autoComplete="off"
+                          className={`${fieldClass} min-w-0 flex-1`}
+                        />
+                        <Button
+                          variant="danger"
+                          size="md"
+                          loading={isDeletingAccount}
+                          disabled={!user || deleteConfirmationText !== 'DELETE'}
+                          onClick={handleDeleteAccount}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteOpen(false)
+                          setDeleteConfirmationText('')
+                        }}
+                        className="focus-ring rounded-md px-1 text-xs font-medium text-muted hover:text-foreground"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      className="text-danger"
+                      disabled={!user}
+                      onClick={openDeleteConfirm}
+                    >
+                      Delete account
+                    </Button>
+                  )}
+                </SettingsRow>
+              </SettingsGroup>
+            </div>
+          </SettingsPanel>
+
+          {/* ─── Appearance ─── */}
+          <SettingsPanel id="appearance" active={activeSection === 'appearance'}>
+            <SectionHeading
+              icon={Palette}
+              title="Appearance"
+              description="Choose how MindViz Notes looks on this device."
+            />
+            <SettingsGroup title="Theme">
+              <SettingsRow title="Theme" description="Applies to every view on this device.">
+                <div className="w-full lg:w-[300px]">
                   <ThemeSelector />
                 </div>
-              </section>
+              </SettingsRow>
+            </SettingsGroup>
+          </SettingsPanel>
 
-              {/* ─── Editor ─── */}
-              <section data-settings-section="editor">
-                <SectionHeading
-                  icon={PenLine}
-                  title="Editor"
-                  description="Writing assistance while you type."
-                />
-                <ToggleRow
-                  label="Grammar and spelling check"
-                  title="Grammar & spelling check"
-                  description="Shows suggestions while you write. Runs entirely on your device (English only)."
-                  checked={grammarCheckEnabled}
-                  onClick={handleToggleGrammarCheck}
-                />
-              </section>
-
-              {/* ─── Learning ─── */}
-              <section data-settings-section="learning" className="space-y-4">
-                <SectionHeading
-                  icon={GraduationCap}
-                  title="Learning"
-                  description="Flashcards, streaks and daily study goals."
-                />
-
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <div className="glass rounded-2xl p-3">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">Level</p>
-                    <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                      {learnStats?.level ?? '—'}
-                    </p>
-                    <p className="text-[11px] tabular-nums text-muted">
-                      {learnStats ? `${learnStats.xp.toLocaleString()} XP` : 'No sessions yet'}
-                    </p>
-                  </div>
-                  <div className="glass rounded-2xl p-3">
-                    <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">
-                      <Flame size={10} /> Streak
-                    </p>
-                    <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                      {learnStats?.streak ?? 0}
-                    </p>
-                    <p className="text-[11px] text-muted">day{learnStats?.streak === 1 ? '' : 's'} in a row</p>
-                  </div>
-                  <div className="glass rounded-2xl p-3">
-                    <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted">
-                      <Zap size={10} /> Today
-                    </p>
-                    <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                      {learnStats?.dailyCardsReviewed ?? 0}
-                    </p>
-                    <p className="text-[11px] text-muted">
-                      of {learnStats?.dailyGoal ?? 20} cards
-                      {learnStats?.dailyGoalMet ? ' · goal met' : ''}
-                    </p>
-                  </div>
+          {/* ─── Editor ─── */}
+          <SettingsPanel id="editor" active={activeSection === 'editor'}>
+            <SectionHeading
+              icon={PenLine}
+              title="Editor"
+              description="Writing assistance while you type."
+            />
+            <SettingsGroup title="Writing">
+              <SettingsRow
+                title="Grammar & spelling check"
+                description="Shows suggestions while you write. Runs entirely on your device (English only)."
+              >
+                <div className="flex lg:justify-end">
+                  <Toggle
+                    label="Grammar and spelling check"
+                    checked={grammarCheckEnabled}
+                    onClick={handleToggleGrammarCheck}
+                  />
                 </div>
+              </SettingsRow>
+            </SettingsGroup>
+          </SettingsPanel>
 
-                <div className="glass flex items-center justify-between gap-4 rounded-2xl p-4">
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-medium text-foreground">Daily goal</p>
-                    <p className="mt-1 text-xs leading-5 text-muted">
-                      Cards to review each day before the goal bonus applies.
-                    </p>
-                  </div>
+          {/* ─── Learning ─── */}
+          <SettingsPanel id="learning" active={activeSection === 'learning'}>
+            <SectionHeading
+              icon={GraduationCap}
+              title="Learning"
+              description="Flashcards, streaks and daily study goals."
+            />
+
+            <div className="mb-6 grid grid-cols-3 gap-2">
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  Level
+                </p>
+                <p className="mt-1 text-lg font-semibold leading-tight tabular-nums text-foreground">
+                  {learnStats?.level ?? '—'}
+                </p>
+                <p className="truncate text-[11px] tabular-nums text-muted">
+                  {learnStats ? `${learnStats.xp.toLocaleString()} XP` : 'No sessions yet'}
+                </p>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-3">
+                <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  <Flame size={11} aria-hidden /> Streak
+                </p>
+                <p className="mt-1 text-lg font-semibold leading-tight tabular-nums text-foreground">
+                  {learnStats?.streak ?? 0}
+                </p>
+                <p className="truncate text-[11px] text-muted">
+                  day{learnStats?.streak === 1 ? '' : 's'} in a row
+                </p>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-3">
+                <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                  <Zap size={11} aria-hidden /> Today
+                </p>
+                <p className="mt-1 text-lg font-semibold leading-tight tabular-nums text-foreground">
+                  {learnStats?.dailyCardsReviewed ?? 0}
+                </p>
+                <p className="truncate text-[11px] text-muted">
+                  of {learnStats?.dailyGoal ?? 20} cards
+                  {learnStats?.dailyGoalMet ? ' · met' : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-6">
+              <SettingsGroup title="Study">
+                <SettingsRow
+                  title="Daily goal"
+                  description="Cards to review each day before the goal bonus applies."
+                >
                   <select
                     value={learnDailyGoal}
                     disabled={isSavingLearnPrefs}
@@ -782,7 +1018,7 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
                       setLearnDailyGoal(next)
                       void saveLearnPreferences({ dailyGoal: next })
                     }}
-                    className="glass-input h-9 shrink-0 px-3 text-[13px] font-medium"
+                    className="glass-input h-9 w-[132px] px-2.5 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
                     aria-label="Daily study goal"
                   >
                     {[10, 20, 30, 50, 100].map((goal) => (
@@ -791,57 +1027,72 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
                       </option>
                     ))}
                   </select>
-                </div>
+                </SettingsRow>
 
-                <ToggleRow
-                  label="Streak reminder"
+                <SettingsRow
                   title="Streak reminder"
                   description="Show a reminder when your daily streak is at risk."
-                  checked={learnStreakReminder}
-                  onClick={() => {
-                    const next = !learnStreakReminder
-                    setLearnStreakReminder(next)
-                    void saveLearnPreferences({ streakReminder: next })
-                  }}
-                />
+                >
+                  <div className="flex lg:justify-end">
+                    <Toggle
+                      label="Streak reminder"
+                      checked={learnStreakReminder}
+                      disabled={isSavingLearnPrefs}
+                      onClick={() => {
+                        const next = !learnStreakReminder
+                        setLearnStreakReminder(next)
+                        void saveLearnPreferences({ streakReminder: next })
+                      }}
+                    />
+                  </div>
+                </SettingsRow>
+              </SettingsGroup>
 
-                {onOpenLearn && (
-                  <button type="button" onClick={onOpenLearn} className={wideActionClass}>
-                    <GraduationCap size={14} className="mr-2" />
-                    Open Learn
-                  </button>
-                )}
-              </section>
-
-              {/* ─── Startup ─── */}
-              <section data-settings-section="startup">
-                <SectionHeading
-                  icon={Rocket}
-                  title="Startup"
-                  description="What you see when the app launches."
-                />
-                <ToggleRow
-                  label="Open Home on launch"
-                  title="Open Home on launch"
-                  description="Shows your daily briefing with recent notes, tasks, and quick capture when the app starts. You can always reopen it from Home in the sidebar."
-                  checked={welcomeOnStartup}
-                  onClick={handleToggleWelcomeOnStartup}
-                />
-              </section>
+              {onOpenLearn && (
+                <SettingsGroup title="Learn">
+                  <SettingsRow
+                    title="Open Learn"
+                    description="Study your decks and track progress."
+                  >
+                    <Button variant="secondary" size="md" onClick={onOpenLearn}>
+                      Open Learn
+                    </Button>
+                  </SettingsRow>
+                </SettingsGroup>
+              )}
             </div>
-          </div>
-        </div>
+          </SettingsPanel>
 
-        {/* Footer */}
-        <div className="shrink-0 border-t border-[var(--border)] bg-[var(--surface-sunken)] px-4 py-3.5 sm:px-6 sm:py-4">
-          <button
-            onClick={onClose}
-            className="glass-btn inline-flex h-10 w-full items-center justify-center rounded-md text-[13px] font-medium text-foreground"
-            type="button"
-          >
-            Done
-          </button>
+          {/* ─── Startup ─── */}
+          <SettingsPanel id="startup" active={activeSection === 'startup'}>
+            <SectionHeading
+              icon={Rocket}
+              title="Startup"
+              description="What you see when the app launches."
+            />
+            <SettingsGroup title="Launch">
+              <SettingsRow
+                title="Open Home on launch"
+                description="Shows your daily briefing with recent notes, tasks and quick capture when the app starts. You can always reopen it from Home in the sidebar."
+              >
+                <div className="flex lg:justify-end">
+                  <Toggle
+                    label="Open Home on launch"
+                    checked={welcomeOnStartup}
+                    onClick={handleToggleWelcomeOnStartup}
+                  />
+                </div>
+              </SettingsRow>
+            </SettingsGroup>
+          </SettingsPanel>
         </div>
+      </div>
+
+      <ModalFooter className="flex items-center justify-end">
+        <Button variant="primary" size="md" onClick={onClose}>
+          Done
+        </Button>
+      </ModalFooter>
     </BaseModal>
   )
 }
