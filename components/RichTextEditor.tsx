@@ -16,6 +16,7 @@ import type {
 } from 'react'
 import DOMPurify from 'dompurify'
 import { SANITIZE_CONFIG } from '@/lib/editor/sanitizeConfig'
+import { resolveValueSync } from '@/lib/editor/valueSync'
 import { readImagePayload, rehydrateImageBlocksForDisplay } from '@/lib/editor/imageBlock'
 import {
   ensureEditorHasContent,
@@ -219,6 +220,17 @@ interface RichTextEditorProps {
   /** Identity of the document being edited (the note id). Changing it forces
    * the incoming value into the DOM even while the editor holds focus. */
   documentId?: string
+  /**
+   * Bumped by the host whenever `value` is authoritative for a reason other
+   * than a document switch — a body adopted from another device / Chat. It must
+   * NOT be bumped when a save of this editor's own buffer resolves: that value
+   * can be older than what the user typed while the save was in flight, and
+   * applying it would revert their keystrokes. See `lib/editor/valueSync.ts`.
+   *
+   * Omit it only for editors whose `value` is the live buffer (every change
+   * then counts as authoritative).
+   */
+  valueRevision?: number
   onChange: (html: string) => void
   disabled?: boolean
   placeholder?: string
@@ -262,6 +274,7 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
       onImageReplace,
       slashPickers,
       documentId,
+      valueRevision,
     },
     ref
   ) => {
@@ -274,6 +287,9 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
     const lastSyncedValueRef = useRef<string>('')
     const pendingExternalValueRef = useRef<string | null>(null)
     const documentIdRef = useRef(documentId)
+    /** Last `valueRevision` seen, and whether `value` was applied at least once. */
+    const lastValueRevisionRef = useRef(valueRevision)
+    const hasAppliedValueRef = useRef(false)
     const mutationObserverRef = useRef<MutationObserver | null>(null)
     const checklistNormalizationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const isProcessingCommandRef = useRef<boolean>(false)
@@ -2680,14 +2696,51 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
         // while focused, and the next real note switch must still be detected.
         if (promotedFromDraft) documentIdRef.current = documentId
         const documentChanged = documentIdRef.current !== documentId
+        // A resolved save re-renders `value` with the body that was persisted.
+        // That is not an external edit: the user may have typed more since the
+        // snapshot was taken, so replacing the buffer would lose those
+        // keystrokes. Only a note switch or an explicit revision bump from the
+        // host makes the incoming value authoritative — the draft promotion is
+        // just as much an echo (the created row holds the saved draft) and is
+        // deliberately not treated as a document change here.
+        const revisionChanged =
+          valueRevision === undefined
+            ? !isSelfEmission
+            : lastValueRevisionRef.current !== valueRevision
+        lastValueRevisionRef.current = valueRevision
 
-        if (lastSyncedValueRef.current !== sanitizedValue || documentChanged) {
-          const editorHasFocus = editorEl === document.activeElement || editorEl.contains(document.activeElement)
-          if (editorHasFocus && !documentChanged) {
-            pendingExternalValueRef.current = sanitizedValue
-            return
+        const editorHasFocus =
+          editorEl === document.activeElement || editorEl.contains(document.activeElement)
+
+        const action = resolveValueSync({
+          incoming: sanitizedValue,
+          lastApplied: lastSyncedValueRef.current,
+          documentChanged,
+          externalRevisionChanged: revisionChanged,
+          firstSync: !hasAppliedValueRef.current,
+          hasFocus: editorHasFocus,
+        })
+        // The first pass counts as done even when it was a no-op (empty draft),
+        // so a later value change still has to be justified by a document or
+        // revision change.
+        hasAppliedValueRef.current = true
+
+        if (action === 'ignore' && documentChanged) {
+          // Same body, different note: no DOM swap is needed, but the previous
+          // document's undo stack must not leak into this one.
+          try {
+            historyManagerRef.current?.initialize()
+          } catch (error) {
+            console.error('Error capturing history:', error)
           }
+        }
 
+        if (action === 'defer') {
+          pendingExternalValueRef.current = sanitizedValue
+          return
+        }
+
+        if (action === 'apply') {
           const savedCursorPos = saveCursorPosition()
 
           editorEl.innerHTML = sanitizedValue
@@ -2726,7 +2779,7 @@ const RichTextEditorImpl = forwardRef<RichTextEditorHandle, RichTextEditorProps>
       } catch (error) {
         console.error('Error synchronizing editor value:', error)
       }
-    }, [sanitize, value, documentId, scheduleChecklistNormalization, rehydrateExistingBlocks])
+    }, [sanitize, value, valueRevision, documentId, scheduleChecklistNormalization, rehydrateExistingBlocks])
 
     const flushPendingExternalValue = useCallback(() => {
       const editorEl = editorRef.current

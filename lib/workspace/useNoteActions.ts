@@ -1,6 +1,13 @@
 'use client'
 
-import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
+import {
+  useCallback,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react'
 import {
   createNote,
   deleteNote,
@@ -13,7 +20,11 @@ import {
 } from '@/lib/notes'
 import type { Folder } from '@/lib/folders'
 import { moveNoteToProject, type Project } from '@/lib/projects'
+import { createSaveSequencer } from '@/lib/workspace/saveOrdering'
 import type { ToastLike } from '@/lib/workspace/types'
+
+/** Save-ticket slot for a note that has not been created yet. */
+const DRAFT_SAVE_KEY = '\u0000draft'
 
 export interface NoteActionsOptions {
   notes: NoteSummary[]
@@ -72,6 +83,13 @@ export function useNoteActions({
   newNoteTypeRef.current = newNoteType
   const foldersRef = useRef(folders)
   foldersRef.current = folders
+  /**
+   * Saves for one note are awaited independently, so a slow autosave can settle
+   * after a newer save (manual ⌘S, a flush before navigation). Only the newest
+   * save may apply its result to the workspace — otherwise the older response
+   * would put the previous body back into `selectedNote`.
+   */
+  const [saveSequencer] = useState(() => createSaveSequencer())
 
   const handleSaveNote = useCallback(async (
     noteData: { title: string; content: string; note_type?: NoteType },
@@ -81,6 +99,10 @@ export function useNoteActions({
     // This prevents saving note A's content to note B after a switch.
     const currentNote = selectedNoteRef.current
     const creatingNew = isCreatingNewSaveRef.current
+    // A draft has no id yet; all draft saves share one ticket slot so the
+    // first create to finish cannot hijack a note the user opened afterwards.
+    const saveKey = creatingNew || !currentNote ? DRAFT_SAVE_KEY : currentNote.id
+    const ticket = saveSequencer.begin(saveKey)
 
     try {
       suppressRealtimeRef.current = isAuto
@@ -95,6 +117,9 @@ export function useNoteActions({
         // After the async save, verify the note is still selected.
         // If the user switched away, don't overwrite selectedNote.
         if (selectedNoteRef.current?.id !== currentNote.id) return
+        // A newer save for this note already landed (or is still in flight);
+        // its payload is at least as new as ours, so this response is stale.
+        if (!saveSequencer.isLatest(saveKey, ticket)) return
 
         setNotes((prev) => prev.map((note) => (note.id === updated.id ? updated : note)))
         setAllNotes((prev) => prev.map((note) => (note.id === updated.id ? updated : note)))
@@ -158,7 +183,7 @@ export function useNoteActions({
     } finally {
       suppressRealtimeRef.current = false
     }
-  }, [toast, activateExistingNote, setNotes, setAllNotes, setSelectedNote, selectedNoteRef, isCreatingNewSaveRef, suppressRealtimeRef])
+  }, [toast, activateExistingNote, setNotes, setAllNotes, setSelectedNote, selectedNoteRef, isCreatingNewSaveRef, suppressRealtimeRef, saveSequencer])
 
   /** Recreate a deleted note from a snapshot (used by the Undo toast action). */
   const restoreNoteSnapshot = useCallback(async (snapshot: Note) => {

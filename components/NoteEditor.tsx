@@ -369,6 +369,8 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   const toast = useToast()
   const isMobile = useIsMobile()
   const [title, setTitle] = useState('')
+  const titleRef = useRef(title)
+  titleRef.current = title
   const [content, setContent] = useState('')
   const [drawingData, setDrawingData] = useState<DrawingData | null>(null)
   const [mindmapData, setMindmapData] = useState<MindmapData | null>(null)
@@ -408,6 +410,24 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   const autosaveRetryCountRef = useRef(0)
   /** Set when an edit arrives while an autosave is in flight. */
   const autosaveQueuedRef = useRef(false)
+  /**
+   * Replaces the pending autosave timer. Clearing the previous one first is
+   * what keeps a timer from leaking: a callback that cleared the shared ref
+   * *after* its save settled would silently drop a newer timer scheduled while
+   * it was running, and that orphaned timer would later fire with the previous
+   * note's buffer.
+   */
+  const scheduleAutosaveTimer = useCallback((run: () => void, delay: number) => {
+    if (autosaveTimeoutRef.current !== null) {
+      window.clearTimeout(autosaveTimeoutRef.current)
+      autosaveTimeoutRef.current = null
+    }
+    autosaveTimeoutRef.current = window.setTimeout(() => {
+      // This timer is no longer pending; a later schedule owns the ref now.
+      autosaveTimeoutRef.current = null
+      run()
+    }, delay)
+  }, [])
   const MAX_AUTOSAVE_RETRIES = 3
   const migratingLegacyImagesRef = useRef(false)
   const migratedNotesRef = useRef<Set<string>>(new Set())
@@ -582,7 +602,15 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   }
 
   useEffect(() => {
-    const isNoteSwitched = prevNoteIdRef.current !== note?.id
+    const previousNoteId = prevNoteIdRef.current
+    const isNoteSwitched = previousNoteId !== note?.id
+    /**
+     * `undefined → id`: the draft the user was editing was just created from
+     * this editor's own buffer. It is not a document switch — re-seeding from
+     * the created row would drop keystrokes typed while the create was in
+     * flight (the row holds the snapshot that was sent, not the live buffer).
+     */
+    const promotedFromDraft = previousNoteId === undefined && !!note?.id
     prevNoteIdRef.current = note?.id
 
     // Cancel any pending autosave from the PREVIOUS note immediately.
@@ -598,7 +626,14 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
     // Mark that we're loading a note to suppress hasChanges flicker
     noteLoadingRef.current = true
     if (note) {
-      setTitle(note.title)
+      setTitle((previous) => {
+        if (!promotedFromDraft) return note.title
+        // Keep a title that was typed while the create was in flight; only the
+        // persisted fallback for an empty/whitespace draft title wins, so the
+        // buffer can never ping-pong with "Untitled".
+        const liveTitle = previous.trim()
+        return liveTitle && liveTitle !== note.title ? previous : note.title
+      })
       setNoteType(note.note_type || 'rich-text')
       
       if (note.note_type === 'drawing') {
@@ -711,8 +746,12 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
         setDataSheetData(null)
       } else {
         savedEditorDataRef.current = null
-        contentRef.current = note.content || ''
-        setContent(note.content || '')
+        // A promoted draft keeps the live buffer it was created from; only a
+        // real note switch (or an adopted external body) re-seeds the editor.
+        if (!promotedFromDraft) {
+          contentRef.current = note.content || ''
+          setContent(note.content || '')
+        }
         setDrawingData(null)
         setMindmapData(null)
         setBulletJournalData(null)
@@ -720,7 +759,16 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
         setPdfAnnotationData(null)
       }
       
-      setHasChanges(false)
+      // A promoted draft is still dirty when the user typed while the create
+      // was in flight — that trailing text has not been persisted yet.
+      const promotedContentIsDirty =
+        promotedFromDraft &&
+        (note.note_type ?? 'rich-text') === 'rich-text' &&
+        contentRef.current !== (note.content || '')
+      const liveTitle = titleRef.current.trim()
+      const promotedTitleIsDirty =
+        promotedFromDraft && !!liveTitle && liveTitle !== note.title
+      setHasChanges(promotedContentIsDirty || promotedTitleIsDirty)
       scheduleHeadingsUpdate()
       
       // Initialize lastSaveTime from note's updated_at so status shows correctly
@@ -869,6 +917,12 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   const handleSaveRef = useRef<((opts?: { isAuto?: boolean }) => Promise<void>) | null>(null)
   const hasChangesRef = useRef(hasChanges)
   hasChangesRef.current = hasChanges
+  // Debounced callbacks outlive the render that scheduled them; they must read
+  // the live flags instead of that render's values.
+  const isSavingRef = useRef(isSaving)
+  isSavingRef.current = isSaving
+  const isDeletingRef = useRef(isDeleting)
+  isDeletingRef.current = isDeleting
 
   // Tell the workspace whether it may adopt an external change to this note.
   useEffect(() => {
@@ -1994,12 +2048,18 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
         if (autosaveRetryCountRef.current <= MAX_AUTOSAVE_RETRIES) {
           // Retry with exponential backoff
           const retryDelay = Math.min(2000 * Math.pow(2, autosaveRetryCountRef.current - 1), 16000)
-          autosaveTimeoutRef.current = window.setTimeout(() => {
-            autosaveTimeoutRef.current = null
-            if (hasChanges && !isSaving && !isDeleting) {
-              handleSave({ isAuto: true })
-            }
-          }, retryDelay)
+          // The note may have changed by the time the retry fires; saving then
+          // would write this note's buffer into the one that is open now.
+          const retryNoteId = note?.id
+          // A newer edit may already have a save queued — that attempt is
+          // sooner than the backoff and must not be pushed back by it.
+          if (autosaveTimeoutRef.current === null) {
+            scheduleAutosaveTimer(() => {
+              if (renderedNoteIdRef.current !== retryNoteId) return
+              if (!hasChangesRef.current || isSavingRef.current || isDeletingRef.current) return
+              void handleSaveRef.current?.({ isAuto: true })
+            }, retryDelay)
+          }
         } else {
           // Max retries exceeded — notify user
           toast.push({
@@ -2025,8 +2085,7 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
             queuedNoteId &&
             prevNoteIdRef.current === queuedNoteId
           ) {
-            autosaveTimeoutRef.current = window.setTimeout(() => {
-              autosaveTimeoutRef.current = null
+            scheduleAutosaveTimer(() => {
               if (
                 !isAutosavingRef.current &&
                 handleSaveRef.current &&
@@ -2041,7 +2100,7 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
         setIsSaving(false)
       }
     }
-  }, [drawingData, mindmapData, bulletJournalData, dataSheetData, pdfAnnotationData, onSave, title, noteType, hasChanges, isSaving, isDeleting, toast, migrateLegacyImagesInHtml, note?.id, reconcileOrphanedImageAttachments])
+  }, [drawingData, mindmapData, bulletJournalData, dataSheetData, pdfAnnotationData, onSave, title, noteType, toast, migrateLegacyImagesInHtml, note?.id, reconcileOrphanedImageAttachments, scheduleAutosaveTimer])
 
   // Autosave: debounce saves after a short period of inactivity.
   useEffect(() => {
@@ -2059,25 +2118,21 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
       return
     }
 
-    autosaveTimeoutRef.current = window.setTimeout(() => {
-      // safety guards before saving
-      if (!hasChanges || isSaving || isDeleting) {
-        autosaveTimeoutRef.current = null
+    // The timer is debounced, so it outlives the render that scheduled it and
+    // can fire after a note switch. Read the live refs — a stale closure here
+    // would save the previous note's title/body (or drawing/mindmap payload)
+    // into the note that is open by then.
+    const timerNoteId = note?.id
+    scheduleAutosaveTimer(() => {
+      if (renderedNoteIdRef.current !== timerNoteId) return
+      if (!hasChangesRef.current || isSavingRef.current || isDeletingRef.current) return
+      // Avoid stacking a save on top of one that is still in flight; its
+      // `finally` re-runs the queued save when it settles.
+      if (isAutosavingRef.current) {
+        autosaveQueuedRef.current = true
         return
       }
-      ;(async () => {
-        try {
-          // avoid scheduling a new autosave while one is running
-          if (isAutosavingRef.current) {
-            // The in-flight save will pick this up when it settles.
-            autosaveQueuedRef.current = true
-            return
-          }
-          await handleSave({ isAuto: true })
-        } finally {
-          autosaveTimeoutRef.current = null
-        }
-      })()
+      void handleSaveRef.current?.({ isAuto: true })
     }, AUTOSAVE_DELAY)
 
     return () => {
@@ -2086,7 +2141,7 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
         autosaveTimeoutRef.current = null
       }
     }
-  }, [title, content, drawingData, mindmapData, bulletJournalData, dataSheetData, pdfAnnotationData, noteType, hasChanges, isSaving, isDeleting, handleSave])
+  }, [title, content, drawingData, mindmapData, bulletJournalData, dataSheetData, pdfAnnotationData, noteType, hasChanges, isSaving, isDeleting, handleSave, note?.id, scheduleAutosaveTimer])
 
   // Keep ref in sync now that handleSave is declared
   handleSaveRef.current = handleSave
@@ -3514,7 +3569,14 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
                 <RichTextEditor
                     ref={editorRef}
                     documentId={note?.id}
+                    // The persisted body, not the live buffer: the editor owns the
+                    // DOM while the user types and this prop is used for note loads
+                    // and adopted external changes. `contentRevision` marks only the
+                    // latter, so the echo of a completed save (older than anything
+                    // typed while it was in flight) cannot replace the buffer.
+                    // Note switches are covered by `documentId`.
                     value={note?.content ?? ''}
+                    valueRevision={contentRevision}
                     onChange={handleContentChange}
                     disabled={isSaving || isDeleting}
                     placeholder="Start writing your note..."
