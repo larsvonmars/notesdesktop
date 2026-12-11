@@ -27,6 +27,9 @@ export const AUTH_TRANSITION_COVER_MS = 420
 export const AUTH_TRANSITION_MIN_VISIBLE_MS = 1050
 export const AUTH_TRANSITION_EXIT_MS = 380
 
+/** How long the workspace keeps its entrance animations after the cover lifts. */
+export const AUTH_TRANSITION_REVEAL_HOLD_MS = 900
+
 /** Safety valve in case the layer never finishes (e.g. a lost listener). */
 const AUTH_TRANSITION_TIMEOUT_MS = 8000
 

@@ -8,6 +8,7 @@ import {
   AUTH_TRANSITION_EXIT_MS,
   AUTH_TRANSITION_LEAVING_CLASS,
   AUTH_TRANSITION_MIN_VISIBLE_MS,
+  AUTH_TRANSITION_REVEAL_HOLD_MS,
   beginAuthTransition,
   completeAuthTransition,
 } from '@/lib/auth-transition'
@@ -46,6 +47,19 @@ describe('beginAuthTransition without a cover', () => {
 })
 
 describe('auth transition cover', () => {
+  const roots: Array<ReturnType<typeof createRoot>> = []
+
+  const mountLayer = (): HTMLElement => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    roots.push(root)
+    act(() => {
+      root.render(<AuthTransitionLayer />)
+    })
+    return container
+  }
+
   beforeEach(() => {
     vi.useFakeTimers()
     document.documentElement.className = ''
@@ -54,6 +68,10 @@ describe('auth transition cover', () => {
   })
 
   afterEach(() => {
+    act(() => {
+      roots.forEach((root) => root.unmount())
+    })
+    roots.length = 0
     completeAuthTransition()
     vi.useRealTimers()
     document.documentElement.className = ''
@@ -61,13 +79,7 @@ describe('auth transition cover', () => {
   })
 
   it('covers navigation, keeps a minimum beat, then lifts into the workspace', async () => {
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-
-    act(() => {
-      root.render(<AuthTransitionLayer />)
-    })
+    const container = mountLayer()
 
     const onCovered = vi.fn()
     let settled = false
@@ -115,20 +127,19 @@ describe('auth transition cover', () => {
     })
     expect(container.querySelector('.auth-transition')).toBeNull()
     expect(hasClass(AUTH_TRANSITION_LEAVING_CLASS)).toBe(false)
-    expect(hasClass(STARTUP_REVEAL_CLASS)).toBe(false)
     expect(settled).toBe(true)
 
-    act(() => root.unmount())
+    // The workspace keeps its entrance window a little longer than the cover.
+    expect(hasClass(STARTUP_REVEAL_CLASS)).toBe(true)
+    await act(async () => {
+      vi.advanceTimersByTime(AUTH_TRANSITION_REVEAL_HOLD_MS)
+      await flushMicrotasks()
+    })
+    expect(hasClass(STARTUP_REVEAL_CLASS)).toBe(false)
   })
 
   it('holds the cover until slow work behind it finishes', async () => {
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-
-    act(() => {
-      root.render(<AuthTransitionLayer />)
-    })
+    const container = mountLayer()
 
     let releaseCovered: () => void = () => {}
     const onCovered = vi.fn(
@@ -164,18 +175,10 @@ describe('auth transition cover', () => {
       await flushMicrotasks()
     })
     expect(container.querySelector('.auth-transition')).toBeNull()
-
-    act(() => root.unmount())
   })
 
   it('does not stack a second cover while one is active', async () => {
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-
-    act(() => {
-      root.render(<AuthTransitionLayer />)
-    })
+    const container = mountLayer()
 
     const first = vi.fn()
     const second = vi.fn()
@@ -203,7 +206,5 @@ describe('auth transition cover', () => {
 
     expect(first).toHaveBeenCalledTimes(1)
     expect(container.querySelector('.auth-transition')).toBeNull()
-
-    act(() => root.unmount())
   })
 })

@@ -60,7 +60,48 @@ html.auth-transition-leaving .auth-transition {
   }
 }
 
-.auth-transition__scene {
+/* ---- App reload cover ----------------------------------------------------
+   Shown when the document itself is reloaded (see ReloadTransition). It reuses
+   the shared brand-cover scene; only the gating, copy and timing differ. */
+
+.reload-transition {
+  display: none;
+}
+
+html.startup-reload-pending .reload-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--background);
+  pointer-events: auto;
+  animation: reloadTransitionOut 1250ms var(--ease-in-soft) both;
+}
+
+@keyframes reloadTransitionOut {
+  0%,
+  74% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes reloadTransitionReducedOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.brand-cover {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -71,7 +112,7 @@ html.auth-transition-leaving .auth-transition {
 
 /* ---- Mark --------------------------------------------------------------- */
 
-.auth-transition__tile {
+.brand-cover__tile {
   position: relative;
   display: grid;
   place-items: center;
@@ -83,10 +124,10 @@ html.auth-transition-leaving .auth-transition {
   box-shadow:
     var(--shadow-sm),
     0 0 46px 6px var(--accent-glow);
-  animation: authTransitionTileIn 420ms var(--ease-spring) both;
+  animation: brandCoverTileIn 420ms var(--ease-spring) both;
 }
 
-@keyframes authTransitionTileIn {
+@keyframes brandCoverTileIn {
   0% {
     opacity: 0;
     transform: translateY(7px) scale(0.88);
@@ -101,13 +142,13 @@ html.auth-transition-leaving .auth-transition {
   }
 }
 
-.auth-transition__mark {
+.brand-cover__mark {
   width: 34px;
   height: 34px;
   overflow: visible;
 }
 
-.auth-transition__stroke {
+.brand-cover__stroke {
   fill: none;
   stroke: var(--accent);
   stroke-width: 1.75;
@@ -115,26 +156,26 @@ html.auth-transition-leaving .auth-transition {
   stroke-linejoin: round;
   stroke-dasharray: 56;
   stroke-dashoffset: 56;
-  animation: authTransitionDraw 620ms var(--ease-out-soft) 120ms both;
+  animation: brandCoverDraw 620ms var(--ease-out-soft) 120ms both;
 }
 
-@keyframes authTransitionDraw {
+@keyframes brandCoverDraw {
   to {
     stroke-dashoffset: 0;
   }
 }
 
-.auth-transition__node {
+.brand-cover__node {
   fill: var(--surface-solid);
   stroke: var(--accent);
   stroke-width: 1.65;
   opacity: 0;
   transform-box: fill-box;
   transform-origin: center;
-  animation: authTransitionNode 300ms var(--ease-spring) both;
+  animation: brandCoverNode 300ms var(--ease-spring) both;
 }
 
-@keyframes authTransitionNode {
+@keyframes brandCoverNode {
   0% {
     opacity: 0;
     transform: scale(0.2);
@@ -151,7 +192,7 @@ html.auth-transition-leaving .auth-transition {
 
 /* ---- Copy --------------------------------------------------------------- */
 
-.auth-transition__title {
+.brand-cover__title {
   margin: 17px 0 0;
   font-family: var(--font-ui);
   font-size: 16px;
@@ -160,10 +201,10 @@ html.auth-transition-leaving .auth-transition {
   line-height: 1.3;
   color: var(--foreground);
   opacity: 0;
-  animation: authTransitionRise 420ms var(--ease-out-soft) 380ms both;
+  animation: brandCoverRise 420ms var(--ease-out-soft) 380ms both;
 }
 
-.auth-transition__caption {
+.brand-cover__caption {
   margin: 6px 0 0;
   font-family: var(--font-ui);
   font-size: 10px;
@@ -173,10 +214,10 @@ html.auth-transition-leaving .auth-transition {
   text-transform: uppercase;
   color: var(--muted);
   opacity: 0;
-  animation: authTransitionRise 360ms var(--ease-out-soft) 500ms both;
+  animation: brandCoverRise 360ms var(--ease-out-soft) 500ms both;
 }
 
-@keyframes authTransitionRise {
+@keyframes brandCoverRise {
   from {
     opacity: 0;
     transform: translateY(5px);
@@ -187,7 +228,7 @@ html.auth-transition-leaving .auth-transition {
   }
 }
 
-.auth-transition__track {
+.brand-cover__track {
   position: relative;
   overflow: hidden;
   width: 72px;
@@ -196,20 +237,20 @@ html.auth-transition-leaving .auth-transition {
   border-radius: 999px;
   background: var(--border-subtle);
   opacity: 0;
-  animation: authTransitionFade 260ms ease-out 430ms both;
+  animation: brandCoverFade 260ms ease-out 430ms both;
 }
 
-.auth-transition__fill {
+.brand-cover__fill {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: var(--accent);
   transform: scaleX(0);
   transform-origin: left center;
-  animation: authTransitionFill 420ms cubic-bezier(0.32, 0.72, 0.2, 1) 480ms both;
+  animation: brandCoverFill 420ms cubic-bezier(0.32, 0.72, 0.2, 1) 480ms both;
 }
 
-@keyframes authTransitionFade {
+@keyframes brandCoverFade {
   from {
     opacity: 0;
   }
@@ -218,7 +259,7 @@ html.auth-transition-leaving .auth-transition {
   }
 }
 
-@keyframes authTransitionFill {
+@keyframes brandCoverFill {
   to {
     transform: scaleX(1);
   }
@@ -301,30 +342,34 @@ html:not(.auth-transition-active) .auth-notice {
     animation: authTransitionLeave 120ms linear both !important;
   }
 
-  .auth-transition__tile,
-  .auth-transition__stroke,
-  .auth-transition__node,
-  .auth-transition__title,
-  .auth-transition__caption,
-  .auth-transition__track,
-  .auth-transition__fill,
+  html.startup-reload-pending .reload-transition {
+    animation: reloadTransitionReducedOut 400ms steps(1, end) both !important;
+  }
+
+  .brand-cover__tile,
+  .brand-cover__stroke,
+  .brand-cover__node,
+  .brand-cover__title,
+  .brand-cover__caption,
+  .brand-cover__track,
+  .brand-cover__fill,
   .auth-notice {
     animation: none !important;
   }
 
-  .auth-transition__stroke {
+  .brand-cover__stroke {
     stroke-dashoffset: 0;
   }
 
-  .auth-transition__node,
-  .auth-transition__title,
-  .auth-transition__caption,
-  .auth-transition__track {
+  .brand-cover__node,
+  .brand-cover__title,
+  .brand-cover__caption,
+  .brand-cover__track {
     opacity: 1;
     transform: none;
   }
 
-  .auth-transition__fill {
+  .brand-cover__fill {
     transform: scaleX(1);
   }
 }

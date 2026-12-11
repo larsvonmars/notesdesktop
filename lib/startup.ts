@@ -1,17 +1,22 @@
 /**
- * Cold-start splash gate.
+ * Startup animation gates.
  *
- * The startup animation is a once-per-browser-session moment: it plays the
- * first time the app is opened, then never again on reloads or in-app
- * navigation. The decision has to happen *before first paint*, so a tiny boot
- * script (see `STARTUP_SPLASH_BOOT_SCRIPT`) flags the document up front and the
- * stylesheet does the gating from that class. React only handles cleanup.
+ * Two different moments share this module:
+ * - a cold start (first load of a browser session) plays the full splash once;
+ * - a document reload plays a shorter "reloading" cover instead.
+ *
+ * Both decisions happen *before first paint*, so the boot script below flags
+ * the document up front and the stylesheets do the gating from that class.
+ * React only handles the tail of the timeline.
  */
 
 export const STARTUP_SPLASH_SESSION_KEY = 'notesdesktop:startup-splash'
 
 /** Added to <html> by the boot script when this load should animate. */
 export const STARTUP_SPLASH_PENDING_CLASS = 'startup-splash-pending'
+
+/** Added to <html> when the document itself was reloaded mid-session. */
+export const STARTUP_RELOAD_PENDING_CLASS = 'startup-reload-pending'
 
 /**
  * Added to <html> while the splash dissolves so workspace panes can slide in
@@ -33,7 +38,9 @@ const APP_ENTRY_PATHS = ['/', '/dashboard', '/login', '/signup']
  */
 export const STARTUP_SPLASH_BOOT_SCRIPT = `(function(){try{var p=location.pathname;var entries=${JSON.stringify(
   APP_ENTRY_PATHS,
-)};var isApp=entries.some(function(e){return p===e||p.indexOf(e+'/')===0});if(!isApp)return;if(sessionStorage.getItem(${JSON.stringify(
+)};var isApp=entries.some(function(e){return p===e||p.indexOf(e+'/')===0});if(!isApp)return;var nav=null;try{var timed=performance.getEntriesByType?performance.getEntriesByType('navigation'):[];nav=timed&&timed[0]?timed[0].type:null;if(!nav&&performance.navigation){nav=performance.navigation.type===1?'reload':'navigate'}}catch(e){}if(nav==='reload'){document.documentElement.classList.add(${JSON.stringify(
+  STARTUP_RELOAD_PENDING_CLASS,
+)});return;}if(sessionStorage.getItem(${JSON.stringify(
   STARTUP_SPLASH_SESSION_KEY,
 )}))return;document.documentElement.classList.add(${JSON.stringify(
   STARTUP_SPLASH_PENDING_CLASS,

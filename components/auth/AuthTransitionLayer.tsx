@@ -7,6 +7,7 @@ import {
   AUTH_TRANSITION_EXIT_MS,
   AUTH_TRANSITION_LEAVING_CLASS,
   AUTH_TRANSITION_MIN_VISIBLE_MS,
+  AUTH_TRANSITION_REVEAL_HOLD_MS,
   completeAuthTransition,
   readAuthTransition,
   subscribeToAuthTransition,
@@ -59,7 +60,6 @@ export default function AuthTransitionLayer() {
     let exiting = false
     let failure: unknown
     let hasFailure = false
-    let addedReveal = false
 
     const clearTimers = () => {
       timers.forEach((timer) => clearTimeout(timer))
@@ -74,13 +74,16 @@ export default function AuthTransitionLayer() {
       root.classList.add(AUTH_TRANSITION_LEAVING_CLASS)
       if (transition.kind === 'sign-in') {
         root.classList.add(STARTUP_REVEAL_CLASS)
-        addedReveal = true
+        // Held independently of the layer's lifetime so the panes can finish
+        // their entrance even after the cover has been removed.
+        window.setTimeout(() => {
+          root.classList.remove(STARTUP_REVEAL_CLASS)
+        }, AUTH_TRANSITION_REVEAL_HOLD_MS)
       }
 
       timers.push(
         setTimeout(() => {
           root.classList.remove(AUTH_TRANSITION_LEAVING_CLASS)
-          if (addedReveal) root.classList.remove(STARTUP_REVEAL_CLASS)
           completeAuthTransition(hasFailure ? failure : undefined)
         }, exitMs),
       )
@@ -121,7 +124,6 @@ export default function AuthTransitionLayer() {
       // can never leave the cover claimed. Strict Mode re-runs this effect
       // immediately and simply claims them again.
       root.classList.remove(AUTH_TRANSITION_ACTIVE_CLASS, AUTH_TRANSITION_LEAVING_CLASS)
-      if (addedReveal) root.classList.remove(STARTUP_REVEAL_CLASS)
     }
   }, [transition])
 
@@ -135,17 +137,17 @@ export default function AuthTransitionLayer() {
         {isSignIn ? 'Welcome back. Opening your workspace…' : 'Signing out of MindViz Notes…'}
       </span>
 
-      <div className="auth-transition__scene" aria-hidden="true">
-        <div className="auth-transition__tile">
-          <svg className="auth-transition__mark" viewBox="4 5 24 24" focusable="false">
+      <div className="brand-cover" aria-hidden="true">
+        <div className="brand-cover__tile">
+          <svg className="brand-cover__mark" viewBox="4 5 24 24" focusable="false">
             <path
-              className="auth-transition__stroke"
+              className="brand-cover__stroke"
               d="M7.5 25.5 L11.5 8.5 L16 18 L20.5 8.5 L24.5 25.5"
             />
             {MARK_NODES.map((node) => (
               <circle
                 key={`${node.cx}-${node.cy}`}
-                className="auth-transition__node"
+                className="brand-cover__node"
                 cx={node.cx}
                 cy={node.cy}
                 r="2.35"
@@ -155,13 +157,13 @@ export default function AuthTransitionLayer() {
           </svg>
         </div>
 
-        <p className="auth-transition__title">{isSignIn ? 'Welcome back' : 'Signing out'}</p>
-        <p className="auth-transition__caption">
+        <p className="brand-cover__title">{isSignIn ? 'Welcome back' : 'Signing out'}</p>
+        <p className="brand-cover__caption">
           {isSignIn ? 'Opening your workspace' : 'See you next time'}
         </p>
 
-        <span className="auth-transition__track">
-          <span className="auth-transition__fill" />
+        <span className="brand-cover__track">
+          <span className="brand-cover__fill" />
         </span>
       </div>
     </div>

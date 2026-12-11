@@ -8,6 +8,7 @@ import ToastProvider from '@/components/ToastProvider'
 import CookieConsentBanner from '@/components/CookieConsentBanner'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import StartupSplash from '@/components/shell/StartupSplash'
+import ReloadTransition from '@/components/shell/ReloadTransition'
 import AuthTransitionLayer from '@/components/auth/AuthTransitionLayer'
 import { STARTUP_SPLASH_BOOT_SCRIPT } from '@/lib/startup'
 
@@ -66,6 +67,7 @@ export default function RootLayout({
         </a>
         <WebViewPolyfillsInitializer />
         <StartupSplash />
+        <ReloadTransition />
         <AuthTransitionLayer />
         <ThemeProvider>
           <AuthProvider>
