@@ -65,6 +65,8 @@ import OfflineStatusIndicator from '@/components/OfflineStatusIndicator'
 import Navigator from '@/components/shell/Navigator'
 import NoteListPane from '@/components/shell/NoteListPane'
 import MobileTabBar from '@/components/shell/MobileTabBar'
+import { useSignOut } from '@/components/auth/useSignOut'
+import { readAuthTransition } from '@/lib/auth-transition'
 import ShellBackground from '@/components/shell/ShellBackground'
 import EmptyEditorPane from '@/components/shell/EmptyEditorPane'
 import type { NoteListDensity, NoteListSort } from '@/components/shell/types'
@@ -115,8 +117,9 @@ const NOTE_TYPE_ICON_MAP: Record<NoteTypeIconKey, LucideIcon> = {
 }
 
 function WorkspaceContent() {
-  const { user, loading, signOut } = useAuth()
+  const { user, loading } = useAuth()
   const router = useRouter()
+  const signOutWithTransition = useSignOut()
   const searchParams = useSearchParams()
   const toast = useToast()
   const {
@@ -596,7 +599,8 @@ function WorkspaceContent() {
   )
 
   useEffect(() => {
-    if (!loading && !user) {
+    // While the sign-out cover is up, the hand-off hook owns the navigation.
+    if (!loading && !user && readAuthTransition()?.kind !== 'sign-out') {
       router.push('/login')
     }
   }, [user, loading, router])
@@ -1233,8 +1237,7 @@ function WorkspaceContent() {
   }
 
   const handleSignOut = async () => {
-    await signOut()
-    router.push('/login')
+    await signOutWithTransition()
   }
 
   // Global keyboard shortcuts. Kept in a ref so the listener binds once while
@@ -1890,6 +1893,7 @@ function WorkspaceContent() {
         <SettingsModal
           isOpen
           onClose={() => setShowSettings(false)}
+          onSignOut={signOutWithTransition}
           onOpenLearn={() => {
             setShowSettings(false)
             setActiveView('learn')

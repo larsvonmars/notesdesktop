@@ -29,10 +29,10 @@ export default function AuthShell({
   children,
 }: AuthShellProps) {
   return (
-    <main id="main-content" className="flex min-h-screen flex-col text-foreground">
+    <main id="main-content" className="auth-page flex min-h-screen flex-col text-foreground">
       <ThemeToggle />
 
-      <header className="mx-auto w-full max-w-5xl px-5 py-5 pr-16 sm:px-8 sm:pr-20">
+      <header className="auth-page__header mx-auto w-full max-w-5xl px-5 py-5 pr-16 sm:px-8 sm:pr-20">
         <Link
           href="/"
           aria-label="MindViz Notes home"
@@ -49,7 +49,7 @@ export default function AuthShell({
 
       <div className="mx-auto flex w-full max-w-5xl flex-1 items-center px-5 pb-12 pt-2 sm:px-8">
         <div className="grid w-full gap-14 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-center">
-          <aside className="hidden lg:block">
+          <aside className="auth-page__aside hidden lg:block">
             <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
               MindViz Notes
             </p>
@@ -67,7 +67,7 @@ export default function AuthShell({
             </ul>
           </aside>
 
-          <div className="w-full max-w-[420px] justify-self-center lg:justify-self-end">
+          <div className="auth-page__card w-full max-w-[420px] justify-self-center lg:justify-self-end">
             <div className="rounded-xl border border-border bg-surface-solid p-6 shadow-sm sm:p-8">
               <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
                 {kicker}

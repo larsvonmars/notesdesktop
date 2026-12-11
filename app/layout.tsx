@@ -8,6 +8,7 @@ import ToastProvider from '@/components/ToastProvider'
 import CookieConsentBanner from '@/components/CookieConsentBanner'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import StartupSplash from '@/components/shell/StartupSplash'
+import AuthTransitionLayer from '@/components/auth/AuthTransitionLayer'
 import { STARTUP_SPLASH_BOOT_SCRIPT } from '@/lib/startup'
 
 const inter = Inter({
@@ -65,6 +66,7 @@ export default function RootLayout({
         </a>
         <WebViewPolyfillsInitializer />
         <StartupSplash />
+        <AuthTransitionLayer />
         <ThemeProvider>
           <AuthProvider>
             <ToastProvider><ErrorBoundary>{children}</ErrorBoundary></ToastProvider>

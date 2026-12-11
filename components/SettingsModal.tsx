@@ -45,6 +45,11 @@ interface SettingsModalProps {
   onClose: () => void
   /** Close settings and open the Learn view. */
   onOpenLearn?: () => void
+  /**
+   * Sign out through the workspace's auth cover. Falls back to a plain
+   * `signOut()` when the modal is rendered outside the shell (e.g. tests).
+   */
+  onSignOut?: () => Promise<boolean>
 }
 
 const deleteAccountApiRoute = '/api/account/delete'
@@ -233,7 +238,12 @@ function SettingsPanel({
 
 /* ─── Modal ─────────────────────────────────────────────────────────── */
 
-export default function SettingsModal({ isOpen, onClose, onOpenLearn }: SettingsModalProps) {
+export default function SettingsModal({
+  isOpen,
+  onClose,
+  onOpenLearn,
+  onSignOut,
+}: SettingsModalProps) {
   const isMobile = useIsMobile()
   const toast = useToast()
   const { user, session, signOut } = useAuth()
@@ -490,6 +500,19 @@ export default function SettingsModal({ isOpen, onClose, onOpenLearn }: Settings
 
   const handleSignOut = async () => {
     setIsSigningOut(true)
+
+    if (onSignOut) {
+      // The workspace cover handles sign-out and navigation; this only needs
+      // to surface a failed session clear (the cover always closes).
+      const succeeded = await onSignOut()
+      setIsSigningOut(false)
+      if (!succeeded) {
+        toast.push({ title: 'Sign out failed', description: 'Please try again.', variant: 'error' })
+      }
+      return
+    }
+
+    // Standalone fallback (the workspace shell always provides the cover).
     try {
       await signOut()
       onClose()

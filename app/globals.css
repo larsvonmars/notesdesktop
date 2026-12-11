@@ -13,6 +13,9 @@
 /* Cold-start splash (gated by the boot script in app/layout.tsx) */
 @import './styles/startup-splash.css';
 
+/* Sign-in / sign-out cover and auth-page entrance */
+@import './styles/auth-transition.css';
+
 /* Editor styles */
 @import './styles/editor-core.css';
 @import './styles/editor-lists.css';
