@@ -726,7 +726,7 @@ function ProjectTaskRow({
               : 'border-[var(--border-strong)] text-transparent hover:scale-110 hover:border-accent hover:bg-[var(--accent-light)] hover:text-accent'
           }`}
         >
-          {done ? <Check size={11} /> : <Circle size={9} />}
+          {done ? <Check size={11} className="task-check-pop" /> : <Circle size={9} />}
         </button>
 
         <div className="min-w-0 flex-1">
@@ -737,7 +737,7 @@ function ProjectTaskRow({
               className="focus-ring block min-w-0 flex-1 rounded-md text-left"
             >
               <span
-                className={`block text-[12.5px] font-medium leading-snug ${
+                className={`block text-[12.5px] font-medium leading-snug transition-colors duration-200 ${
                   done ? 'text-muted line-through' : 'text-foreground'
                 }`}
               >
@@ -810,7 +810,11 @@ function ProjectTaskRow({
               task.is_starred ? 'text-amber-500 opacity-100' : 'text-muted'
             }`}
           >
-            <Star size={12} fill={task.is_starred ? 'currentColor' : 'none'} />
+            <Star
+              size={12}
+              className={task.is_starred ? 'task-star-pop' : undefined}
+              fill={task.is_starred ? 'currentColor' : 'none'}
+            />
           </button>
           <button
             type="button"

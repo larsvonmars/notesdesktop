@@ -1693,7 +1693,7 @@ function WorkspaceContent() {
 
         <main id="main-content" className="relative min-h-0 flex-1 overflow-hidden">
           {activeView === 'welcome' && (
-            <div className="h-full overflow-hidden">
+            <div className="view-enter h-full overflow-hidden">
               <HomeDashboard
                 userId={user.id}
                 userName={homeUserName}
@@ -1740,7 +1740,7 @@ function WorkspaceContent() {
           )}
 
           {activeView === 'tasks' && (
-            <div className="h-full overflow-hidden">
+            <div className="view-enter h-full overflow-hidden">
               <TasksView
                 notes={allNotes}
                 projects={projects}
@@ -1767,7 +1767,7 @@ function WorkspaceContent() {
           )}
 
           {activeView === 'files' && (
-            <div className="h-full overflow-hidden p-2 sm:p-3">
+            <div className="view-enter h-full overflow-hidden p-2 sm:p-3">
               <div className="glass-card flex h-full flex-col overflow-hidden">
                 <FileExplorerModal
                   isOpen
@@ -1782,7 +1782,7 @@ function WorkspaceContent() {
 
           {hasOpenedChat && (
             <div
-              className={activeView === 'chat' ? 'h-full overflow-hidden' : 'hidden'}
+              className={activeView === 'chat' ? 'view-enter h-full overflow-hidden' : 'hidden'}
               aria-hidden={activeView !== 'chat'}
             >
               <ChatView
@@ -1800,14 +1800,14 @@ function WorkspaceContent() {
           )}
 
           {activeView === 'learn' && (
-            <div className="h-full overflow-hidden">
+            <div className="view-enter h-full overflow-hidden">
               <LearnView onOpenAppSettings={() => setShowSettings(true)} />
             </div>
           )}
 
           {activeView === 'notes' && (
             isMobile ? (
-              <div className="relative flex h-full min-h-0 gap-2 p-2 sm:gap-3 sm:p-3">
+              <div className="view-enter relative flex h-full min-h-0 gap-2 p-2 sm:gap-3 sm:p-3">
                 {showListPane && (
                   <div className="min-h-0 w-full">
                     <NoteListPane
@@ -1838,7 +1838,7 @@ function WorkspaceContent() {
                 </div>
               </div>
             ) : (
-              <div className="h-full min-h-0 p-2 sm:p-3">
+              <div className="view-enter h-full min-h-0 p-2 sm:p-3">
                 <div className="h-full min-h-0 min-w-0">{renderNotesView()}</div>
               </div>
             )
@@ -1848,7 +1848,7 @@ function WorkspaceContent() {
             const dashboardProject = projects.find((p) => p.id === selectedProjectId)
             if (!dashboardProject) return null
             return (
-              <div className="h-full overflow-hidden">
+              <div className="view-enter h-full overflow-hidden">
                 <ProjectDashboard
                   project={dashboardProject}
                   allNotes={allNotes}

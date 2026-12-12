@@ -1,0 +1,229 @@
+/* ==========================================================================
+   MindViz Notes — App motion
+   --------------------------------------------------------------------------
+   Micro-animations for everyday surfaces. They are short, CSS-only and tied to
+   mount events (a view switch, a new list scope, a toast arriving), so they
+   never replay on ordinary re-renders:
+
+     .view-enter          workspace view switch
+     .home-enter          home dashboard sections
+     [data-note-row]      note rows entering a list
+     .section-tab-marker  active section underline
+     .toast-enter/-leave  notifications
+     .empty-enter         empty editor pane
+     .task-check-pop      task completion check
+   ========================================================================== */
+
+/* ---- Workspace view switch ---------------------------------------------- */
+
+@keyframes appViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.998);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.view-enter {
+  animation: appViewEnter 240ms var(--ease-out-soft) backwards;
+}
+
+/* ---- Home dashboard sections -------------------------------------------- */
+
+@keyframes appHomeSectionEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.home-enter > * {
+  animation: appHomeSectionEnter 460ms var(--ease-out-soft) backwards;
+}
+
+.home-enter > :nth-child(2) {
+  animation-delay: 55ms;
+}
+
+.home-enter > :nth-child(3) {
+  animation-delay: 110ms;
+}
+
+.home-enter > :nth-child(4) {
+  animation-delay: 165ms;
+}
+
+.home-enter > :nth-child(n + 5) {
+  animation-delay: 220ms;
+}
+
+/* ---- Note list rows ------------------------------------------------------
+   The attribute is already on every row; delays are supplied inline by the
+   list so a new scope cascades instead of appearing all at once. Reordering
+   reuses the same elements, so only genuinely new rows animate. */
+
+@keyframes appNoteRowEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-note-row] {
+  animation: appNoteRowEnter 220ms var(--ease-out-soft) backwards;
+}
+
+/* ---- Section tabs -------------------------------------------------------- */
+
+@keyframes appTabMarkerIn {
+  from {
+    opacity: 0;
+    transform: scaleX(0.25);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.section-tab-marker {
+  transform-origin: center;
+  animation: appTabMarkerIn 260ms var(--ease-out-soft) backwards;
+}
+
+/* ---- Toasts -------------------------------------------------------------- */
+
+@keyframes appToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes appToastOut {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+.toast-enter {
+  animation: appToastIn 240ms var(--ease-out-soft) backwards;
+}
+
+.toast-leave {
+  pointer-events: none;
+  animation: appToastOut 180ms var(--ease-in-soft) both;
+}
+
+/* ---- Empty editor pane --------------------------------------------------- */
+
+@keyframes appEmptyEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.empty-enter > * {
+  animation: appEmptyEnter 480ms var(--ease-out-soft) backwards;
+}
+
+.empty-enter > :nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.empty-enter > :nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.empty-enter > :nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.empty-enter > :nth-child(5) {
+  animation-delay: 160ms;
+}
+
+.empty-enter > :nth-child(n + 6) {
+  animation-delay: 200ms;
+}
+
+/* ---- Task completion ----------------------------------------------------- */
+
+@keyframes appTaskCheckPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.task-check-pop {
+  animation: appTaskCheckPop 240ms var(--ease-spring) backwards;
+}
+
+/* ---- Star toggle --------------------------------------------------------- */
+
+@keyframes appStarPop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.55) rotate(-14deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.22) rotate(5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.task-star-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: appStarPop 280ms var(--ease-spring) backwards;
+}
+
+/* ---- Reduced motion ------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .view-enter,
+  .home-enter > *,
+  [data-note-row],
+  .section-tab-marker,
+  .toast-enter,
+  .toast-leave,
+  .empty-enter > *,
+  .task-check-pop,
+  .task-star-pop {
+    animation: none !important;
+  }
+}

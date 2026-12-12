@@ -55,7 +55,7 @@ export default function SectionTabs<Id extends string>({
               className={cn(
                 'focus-ring relative inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md border-b-2 px-2.5 text-[13px] font-medium transition-colors',
                 active
-                  ? 'border-accent text-foreground'
+                  ? 'border-transparent text-foreground'
                   : 'border-transparent text-muted hover:bg-surface-hover hover:text-foreground'
               )}
             >
@@ -71,6 +71,12 @@ export default function SectionTabs<Id extends string>({
                 <span className="rounded-sm bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
                   {item.badge}
                 </span>
+              ) : null}
+              {active ? (
+                <span
+                  aria-hidden="true"
+                  className="section-tab-marker pointer-events-none absolute inset-x-0 -bottom-[2px] h-[2px] rounded-full bg-accent"
+                />
               ) : null}
             </button>
           )

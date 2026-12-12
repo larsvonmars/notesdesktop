@@ -293,7 +293,11 @@ export default function TaskDetailPanel({
                   task.is_starred ? 'text-amber-500' : 'text-muted hover:text-foreground'
                 }`}
               >
-                <Star size={15} fill={task.is_starred ? 'currentColor' : 'none'} />
+                <Star
+                  size={15}
+                  className={task.is_starred ? 'task-star-pop' : undefined}
+                  fill={task.is_starred ? 'currentColor' : 'none'}
+                />
               </button>
               <button
                 type="button"
@@ -494,7 +498,7 @@ export default function TaskDetailPanel({
                           : 'border-[var(--border-strong)] text-transparent hover:border-accent'
                       }`}
                     >
-                      {subtask.is_completed ? <Check size={9} /> : <Circle size={7} />}
+                      {subtask.is_completed ? <Check size={9} className="task-check-pop" /> : <Circle size={7} />}
                     </button>
                     <span
                       className={`min-w-0 flex-1 truncate text-[12px] ${

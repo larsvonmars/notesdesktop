@@ -16,6 +16,9 @@
 /* Sign-in / sign-out cover and auth-page entrance */
 @import './styles/auth-transition.css';
 
+/* Everyday micro-animations (views, lists, tabs, toasts, …) */
+@import './styles/app-motion.css';
+
 /* Editor styles */
 @import './styles/editor-core.css';
 @import './styles/editor-lists.css';

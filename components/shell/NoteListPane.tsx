@@ -428,7 +428,7 @@ export default function NoteListPane({
                 </span>
               </h3>
               <ul className="space-y-0.5 pb-1">
-                {group.notes.map((note) => {
+                {group.notes.map((note, index) => {
                   const visual = getNoteTypeVisual(note.note_type)
                   const TypeIcon = visual.icon
                   const selected = note.id === selectedNoteId
@@ -443,6 +443,7 @@ export default function NoteListPane({
                         aria-current={selected ? 'page' : undefined}
                         tabIndex={note.id === tabStopId ? 0 : -1}
                         title={note.title || 'Untitled note'}
+                        style={{ animationDelay: `${Math.min(index, 8) * 18}ms` }}
                         className={cn(
                           'glass-row group items-center',
                           compact ? 'gap-2.5 px-2 py-1.5' : 'gap-2.5 px-2 py-2.5',

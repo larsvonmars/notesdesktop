@@ -678,7 +678,7 @@ export default function HomeDashboard({
 
   return (
     <div className="h-full overflow-y-auto scroll-thin">
-      <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+      <div className="home-enter mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12">
         <header>
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
             {formatHomeDate(now)}

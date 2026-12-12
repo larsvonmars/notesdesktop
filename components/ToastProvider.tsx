@@ -1,6 +1,14 @@
 "use client"
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
 
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error'
@@ -70,20 +78,38 @@ const VARIANT_STYLES: Record<ToastVariant, { tint: string; icon: string; Icon: t
 
 function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string) => void }) {
   const [paused, setPaused] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const leaveTimer = useRef<number | null>(null)
   const variant = toast.variant ?? 'info'
   const { tint, icon, Icon } = VARIANT_STYLES[variant]
 
+  // Let the card animate out before it is removed from the stack.
+  const dismiss = useCallback(() => {
+    if (leaving) return
+    setLeaving(true)
+    leaveTimer.current = window.setTimeout(() => onDismiss(toast.id), 180)
+  }, [leaving, onDismiss, toast.id])
+
+  useEffect(
+    () => () => {
+      if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current)
+    },
+    [],
+  )
+
   // Hover/focus pauses the countdown so the action stays reachable.
   useEffect(() => {
-    if (paused) return
-    const timer = window.setTimeout(() => onDismiss(toast.id), resolveDuration(toast))
+    if (paused || leaving) return
+    const timer = window.setTimeout(dismiss, resolveDuration(toast))
     return () => window.clearTimeout(timer)
-  }, [toast, paused, onDismiss])
+  }, [toast, paused, leaving, dismiss])
 
   return (
     <div
       role={variant === 'error' || variant === 'warning' ? 'alert' : 'status'}
-      className="glass-strong animate-rise-in pointer-events-auto flex w-full items-start gap-3 rounded-2xl px-3.5 py-3"
+      className={`glass-strong pointer-events-auto flex w-full items-start gap-3 rounded-2xl px-3.5 py-3 ${
+        leaving ? 'toast-leave' : 'toast-enter'
+      }`}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
@@ -107,7 +133,7 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
             type="button"
             onClick={() => {
               toast.action?.onClick()
-              onDismiss(toast.id)
+              dismiss()
             }}
             className="focus-ring mt-2 inline-flex h-7 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] font-semibold text-foreground transition-colors duration-150 hover:bg-[var(--surface-hover)]"
           >
@@ -117,7 +143,7 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
       </div>
       <button
         type="button"
-        onClick={() => onDismiss(toast.id)}
+        onClick={dismiss}
         className="focus-ring -mr-1 mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted transition-colors duration-150 hover:bg-[var(--surface-hover)] hover:text-foreground"
         aria-label="Dismiss notification"
       >

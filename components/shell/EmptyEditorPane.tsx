@@ -49,7 +49,7 @@ export default function EmptyEditorPane({
         className
       )}
     >
-      <div className="w-full max-w-md">
+      <div className="empty-enter w-full max-w-md">
         <span className="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-surface-solid text-muted">
           <FileText className="h-5 w-5" strokeWidth={1.7} aria-hidden="true" />
         </span>

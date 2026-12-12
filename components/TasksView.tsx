@@ -1093,7 +1093,7 @@ export default function TasksView({
         {isLoading ? (
           <PlannerLoadingSkeleton />
         ) : (
-          <div className="mt-4 space-y-4">
+          <div key={section} className="view-enter mt-4 space-y-4">
             {section === 'overview' && (
               <OverviewView
                 tasks={tasks}
