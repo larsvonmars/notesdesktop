@@ -415,7 +415,7 @@ export default function SmartPlannerView({
   )
 
   return (
-    <div className="space-y-4">
+    <div className="pl-smart-plan min-w-0 space-y-4">
       <PlannerToolbar label="Smart planner controls">
         <div className="segmented" role="tablist" aria-label="Smart planner sections">
           <button
@@ -503,8 +503,8 @@ export default function SmartPlannerView({
       )}
 
       {step === 'configure' && (
-        <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
-          <div className="space-y-4">
+        <div className="pl-smart-grid">
+          <div className="min-w-0 space-y-4">
             <section className="glass-card p-4">
               <SectionCardHeader
                 icon={Sparkles}
@@ -672,7 +672,7 @@ export default function SmartPlannerView({
             )}
           </div>
 
-          <aside className="space-y-3">
+          <aside className="min-w-0 space-y-3">
             <section className="glass-card p-4">
               <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                 In the queue
@@ -740,6 +740,7 @@ export default function SmartPlannerView({
             icon={Clock3}
             title="A few tasks need an estimate"
             subtitle="Set a duration or skip a task — skipped tasks are left out of this plan."
+            stackOnMobile
             actions={
               <Button
                 type="button"
@@ -757,12 +758,12 @@ export default function SmartPlannerView({
             {tasksNeedingEstimates.map((task) => {
               const isSkipped = skipped.has(task.id)
               return (
-                <li key={task.id} className="flex flex-wrap items-center gap-2 py-2">
-                  <span className={`h-1.5 w-1.5 rounded-full ${PRIORITY_META[task.priority].dot}`} />
+                <li key={task.id} className="flex min-w-0 flex-wrap items-center gap-2 py-2">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_META[task.priority].dot}`} />
                   <span className={`min-w-0 flex-1 truncate text-[12px] ${isSkipped ? 'text-muted line-through' : 'text-foreground'}`}>
                     {task.title}
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex w-full min-w-0 flex-wrap items-center gap-1 sm:w-auto">
                     {[15, 30, 45, 60, 90].map((minutes) => (
                       <button
                         key={minutes}
@@ -830,10 +831,10 @@ export default function SmartPlannerView({
       )}
 
       {step === 'review' && result && (
-        <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
-          <section className="glass-card overflow-hidden">
+        <div className="pl-smart-grid">
+          <section className="glass-card min-w-0 overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-display text-sm font-semibold text-foreground">
                   Proposed plan
                 </h2>
@@ -846,7 +847,7 @@ export default function SmartPlannerView({
                     : ''}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="ghost" size="sm" icon={ArrowLeft} onClick={() => setStep('configure')}>
                   Change setup
                 </Button>
@@ -883,8 +884,8 @@ export default function SmartPlannerView({
             ) : (
               <ol className="divide-y divide-[var(--border)]">
                 {result.scheduledItems.map((item) => (
-                  <li key={`${item.task_id}-${item.sort_order}`} className="flex items-center gap-3 px-4 py-2">
-                    <span className="w-24 shrink-0 text-[11px] font-semibold tabular-nums text-foreground">
+                  <li key={`${item.task_id}-${item.sort_order}`} className="flex min-w-0 items-center gap-3 px-4 py-2">
+                    <span className="w-20 shrink-0 text-[11px] font-semibold tabular-nums text-foreground sm:w-24">
                       {item.scheduled_start ? formatTime(new Date(item.scheduled_start)) : '—'}
                       {item.scheduled_end ? ` – ${formatTime(new Date(item.scheduled_end))}` : ''}
                     </span>
@@ -914,7 +915,7 @@ export default function SmartPlannerView({
                 </p>
                 <ul className="mt-2 space-y-1">
                   {result.unscheduledItems.map((item) => (
-                    <li key={`unscheduled-${item.task_id}`} className="flex items-center gap-2 text-[12px] text-foreground">
+                    <li key={`unscheduled-${item.task_id}`} className="flex min-w-0 items-center gap-2 text-[12px] text-foreground">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_META[item.task_priority].dot}`} />
                       <span className="min-w-0 flex-1 truncate">{item.task_title}</span>
                       <span className="shrink-0 text-[10px] text-muted">
@@ -927,7 +928,7 @@ export default function SmartPlannerView({
             )}
           </section>
 
-          <aside className="space-y-3">
+          <aside className="min-w-0 space-y-3">
             <section className="glass-card flex flex-col items-center p-4">
               <h3 className="mb-2 self-start text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                 Schedule quality
@@ -969,8 +970,8 @@ export default function SmartPlannerView({
       )}
 
       {step === 'history' && (
-        <div className="grid gap-4 2xl:grid-cols-[300px_minmax(0,1fr)]">
-          <aside className="space-y-2">
+        <div className="pl-smart-grid pl-smart-grid--history">
+          <aside className="min-w-0 space-y-2">
             {loadingPlans ? (
               <div className="glass-card flex items-center justify-center gap-2 py-8 text-[11px] text-muted">
                 <Loader2 size={14} className="animate-spin" />
@@ -1048,7 +1049,7 @@ export default function SmartPlannerView({
             )}
           </aside>
 
-          <section className="glass-card min-h-[240px] p-4">
+          <section className="glass-card min-h-[240px] min-w-0 p-4">
             {!selectedPlan ? (
               <div className="flex h-full flex-col items-center justify-center py-12 text-center">
                 <ListChecks size={22} className="text-accent" />
@@ -1059,9 +1060,9 @@ export default function SmartPlannerView({
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h2 className="font-display text-sm font-semibold text-foreground">
+                <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="break-words font-display text-sm font-semibold text-foreground">
                       {selectedPlan.title}
                     </h2>
                     <p className="text-[11px] text-muted">
@@ -1071,7 +1072,7 @@ export default function SmartPlannerView({
                       {selectedPlan.break_minutes} min breaks
                     </p>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     {selectedPlan.status === 'active' && (
                       <Button
                         type="button"
@@ -1117,7 +1118,7 @@ export default function SmartPlannerView({
                     return (
                       <li
                         key={item.id}
-                        className="flex flex-wrap items-center gap-2 rounded-xl px-1.5 py-1.5 hover:bg-[var(--surface-sunken)]"
+                        className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl px-1.5 py-1.5 hover:bg-[var(--surface-sunken)]"
                       >
                         <button
                           type="button"
@@ -1131,7 +1132,7 @@ export default function SmartPlannerView({
                         >
                           <Check size={9} />
                         </button>
-                        <span className="w-[104px] shrink-0 text-[10px] font-semibold tabular-nums text-muted">
+                        <span className="w-[92px] shrink-0 text-[10px] font-semibold tabular-nums text-muted sm:w-[104px]">
                           {item.scheduled_start
                             ? formatTime(new Date(item.scheduled_start))
                             : 'Unscheduled'}

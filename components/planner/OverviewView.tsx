@@ -207,7 +207,7 @@ export default function OverviewView({
   }, [todayEvents, timetableToday])
 
   return (
-    <div className="space-y-4">
+    <div className="pl-overview min-w-0 space-y-4">
       <div className="pl-stagger grid grid-cols-2 gap-2.5 sm:gap-3 2xl:grid-cols-4">
         <StatCard
           icon={ListTodo}
@@ -246,8 +246,8 @@ export default function OverviewView({
         />
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-4">
+      <div className="pl-overview-grid">
+        <div className="min-w-0 space-y-4">
           <section className="glass-card overflow-hidden">
             <SectionCardHeader
               icon={Flame}
@@ -282,7 +282,7 @@ export default function OverviewView({
                     return (
                       <li
                         key={task.id}
-                        className="pl-task-row flex items-center gap-2.5 rounded-xl py-1.5 pl-3 pr-1.5 transition-colors hover:bg-[var(--surface-sunken)]"
+                        className="pl-task-row flex min-w-0 items-center gap-2.5 rounded-xl py-1.5 pl-3 pr-1.5 transition-colors hover:bg-[var(--surface-sunken)]"
                         style={{ ['--pl-rail' as string]: PRIORITY_META[task.priority].color }}
                       >
                         <button
@@ -296,20 +296,22 @@ export default function OverviewView({
                         <button
                           type="button"
                           onClick={() => onOpenTask(task)}
-                          className="min-w-0 flex-1 text-left"
+                          className="min-w-0 flex-1 rounded-md text-left"
                         >
                           <span className="block truncate text-[12.5px] font-medium text-foreground">
                             {task.title}
                           </span>
-                          <span className="flex items-center gap-2 text-[10px] text-muted">
-                            <span className={isOverdue ? 'font-semibold text-danger' : ''}>
+                          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted">
+                            <span className={isOverdue ? 'shrink-0 font-semibold text-danger' : 'shrink-0'}>
                               {isOverdue && <AlertTriangle size={9} className="mr-0.5 inline" />}
                               {dueLabel(task)}
                             </span>
-                            <span className={PRIORITY_META[task.priority].className}>
+                            <span className={`shrink-0 ${PRIORITY_META[task.priority].className}`}>
                               {PRIORITY_META[task.priority].label}
                             </span>
-                            {task.estimated_minutes ? <span>{task.estimated_minutes}m</span> : null}
+                            {task.estimated_minutes ? (
+                              <span className="shrink-0">{task.estimated_minutes}m</span>
+                            ) : null}
                           </span>
                         </button>
                         <StatusBadge task={task} />
@@ -340,9 +342,9 @@ export default function OverviewView({
                   No events or timetable blocks today — the day is yours.
                 </p>
               ) : (
-                <ol className="pl-timeline space-y-1 pl-5">
+                <ol className="pl-timeline min-w-0 space-y-1 pl-5">
                   {todayTimeline.map((event) => (
-                    <li key={event.id} className="relative">
+                    <li key={event.id} className="relative min-w-0">
                       <span
                         aria-hidden
                         className="absolute -left-5 top-[7px] h-2.5 w-2.5 rounded-full border-2 border-[var(--surface-solid)]"
@@ -351,26 +353,28 @@ export default function OverviewView({
                       <button
                         type="button"
                         onClick={() => onNavigate('calendar')}
-                        className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-[var(--surface-sunken)]"
+                        className="flex w-full min-w-0 flex-col gap-0.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-[var(--surface-sunken)] sm:flex-row sm:items-center sm:gap-3"
                       >
-                        <span className="w-[104px] shrink-0 text-[10px] font-semibold tabular-nums text-muted">
+                        <span className="w-auto shrink-0 text-[10px] font-semibold tabular-nums text-muted sm:w-[104px]">
                           {event.is_all_day
                             ? 'All day'
                             : `${formatTime(new Date(event.start_time))} – ${formatTime(new Date(event.end_time))}`}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">
-                          {event.title}
-                        </span>
-                        {event.is_recurring && (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-1.5 py-0.5 text-[9px] font-semibold text-muted">
-                            <Repeat size={8} />
-                            Repeats
+                        <span className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">
+                            {event.title}
                           </span>
-                        )}
+                          {event.is_recurring && (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-1.5 py-0.5 text-[9px] font-semibold text-muted">
+                              <Repeat size={8} />
+                              Repeats
+                            </span>
+                          )}
+                        </span>
                         {event.location && (
-                          <span className="hidden shrink-0 items-center gap-0.5 text-[10px] text-muted sm:flex">
-                            <MapPin size={9} />
-                            {event.location}
+                          <span className="hidden min-w-0 max-w-[140px] shrink-0 items-center gap-0.5 text-[10px] text-muted sm:flex">
+                            <MapPin size={9} className="shrink-0" />
+                            <span className="truncate">{event.location}</span>
                           </span>
                         )}
                       </button>
@@ -381,8 +385,8 @@ export default function OverviewView({
             </div>
           </section>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <section className="glass-card overflow-hidden">
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            <section className="glass-card min-w-0 overflow-hidden">
               <SectionCardHeader
                 icon={CheckCircle2}
                 tone="accent"
@@ -393,14 +397,14 @@ export default function OverviewView({
                 {upcomingTasks.length === 0 ? (
                   <p className="py-4 text-center text-[11px] text-muted">No dated tasks ahead.</p>
                 ) : (
-                  <ul className="space-y-1">
+                  <ul className="min-w-0 space-y-1">
                     {upcomingTasks.map((task) => (
-                      <li key={task.id} className="flex items-center gap-1.5 text-[11px]">
-                        <span className={`h-1.5 w-1.5 rounded-full ${PRIORITY_META[task.priority].dot}`} />
+                      <li key={task.id} className="flex min-w-0 items-center gap-1.5 text-[11px]">
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PRIORITY_META[task.priority].dot}`} />
                         <button
                           type="button"
                           onClick={() => onOpenTask(task)}
-                          className="min-w-0 flex-1 truncate text-left text-foreground hover:underline"
+                          className="min-w-0 flex-1 truncate rounded-md text-left text-foreground hover:underline"
                         >
                           {task.title}
                         </button>
@@ -414,7 +418,7 @@ export default function OverviewView({
               </div>
             </section>
 
-            <section className="glass-card overflow-hidden">
+            <section className="glass-card min-w-0 overflow-hidden">
               <SectionCardHeader
                 icon={CalendarDays}
                 tone="warning"
@@ -425,17 +429,17 @@ export default function OverviewView({
                 {upcomingEvents.length === 0 ? (
                   <p className="py-4 text-center text-[11px] text-muted">Nothing scheduled.</p>
                 ) : (
-                  <ul className="space-y-1">
+                  <ul className="min-w-0 space-y-1">
                     {upcomingEvents.map((event) => (
-                      <li key={event.id} className="flex items-center gap-1.5 text-[11px]">
+                      <li key={event.id} className="flex min-w-0 items-center gap-1.5 text-[11px]">
                         <span
-                          className="h-1.5 w-1.5 rounded-full"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
                           style={{ backgroundColor: event.color || 'var(--accent)' }}
                         />
                         <button
                           type="button"
                           onClick={() => onNavigate('calendar')}
-                          className="min-w-0 flex-1 truncate text-left text-foreground hover:underline"
+                          className="min-w-0 flex-1 truncate rounded-md text-left text-foreground hover:underline"
                         >
                           {event.title}
                         </button>
@@ -454,7 +458,7 @@ export default function OverviewView({
           </div>
         </div>
 
-        <aside className="space-y-4">
+        <aside className="min-w-0 space-y-4">
           {activePlan && planSummary && (
             <section className="glass-card overflow-hidden">
               <div className="border-b border-[var(--border)] bg-[var(--accent-light)]/60 px-4 py-3">

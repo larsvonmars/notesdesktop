@@ -361,8 +361,8 @@ export default function ProjectsView({
   )
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-      <div className="space-y-3">
+    <div className="pl-projects-layout">
+      <div className="min-w-0 space-y-3">
         <section className="glass-card overflow-hidden">
           <SectionCardHeader
             icon={Layers}
@@ -587,7 +587,7 @@ export default function ProjectsView({
         )}
       </div>
 
-      <aside className="space-y-4">
+      <aside className="min-w-0 space-y-4">
         <section className="glass-card p-4">
           <SectionCardHeader
             icon={List}
@@ -600,7 +600,7 @@ export default function ProjectsView({
               value={listName}
               onChange={(event) => setListName(event.target.value)}
               placeholder="New list name…"
-              className="glass-input h-8 flex-1 px-2.5 text-[12px]"
+              className="glass-input h-8 min-w-0 flex-1 px-2.5 text-[12px]"
             />
             <Button
               type="submit"

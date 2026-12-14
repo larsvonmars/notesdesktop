@@ -14,6 +14,7 @@ import TaskListView from '@/components/planner/TaskListView'
 import TimetableView from '@/components/planner/TimetableView'
 import OverviewView from '@/components/planner/OverviewView'
 import ProjectsView from '@/components/planner/ProjectsView'
+import SmartPlannerView from '@/components/planner/SmartPlannerView'
 import type { CalendarEvent, RecurrencePattern } from '@/lib/events'
 import type { Task } from '@/lib/tasks'
 import type { Project } from '@/lib/projects'
@@ -259,6 +260,10 @@ describe('Planner views render', () => {
     expect(html).toContain('Needs attention')
     expect(html).toContain('Write introduction')
     expect(html).toContain('5h')
+    // Overview cards must stay inside their grid column on narrow screens.
+    expect(html).toContain('pl-overview-grid')
+    expect(html).toContain('grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2')
+    expect(html).toContain('flex w-full min-w-0 flex-col gap-0.5')
   })
 
   it('lists only projects that have tasks and shows those tasks underneath', () => {
@@ -291,5 +296,29 @@ describe('Planner views render', () => {
     expect(html).toContain('Thesis')
     expect(html).toContain('Write introduction')
     expect(html).not.toContain('Empty archive')
+    // The page must use a shrinkable split layout, not an implicit auto grid.
+    expect(html).toContain('pl-projects-layout')
+    expect(html).toContain('min-w-0 space-y-3')
+  })
+
+  it('renders Smart Plan with constrained layout wrappers', () => {
+    const html = renderToStaticMarkup(
+      <ToastProvider>
+        <SmartPlannerView
+          tasks={[task]}
+          events={[event]}
+          recurrencePatterns={[pattern]}
+          planningMode="adaptive"
+          onPlanningModeChange={noop}
+          onOpenTask={noop}
+        />
+      </ToastProvider>,
+    )
+
+    expect(html).toContain('pl-smart-plan')
+    expect(html).toContain('pl-smart-grid')
+    expect(html).toContain('What should I plan?')
+    expect(html).toContain('Configure')
+    expect(html).toContain('Review')
   })
 })

@@ -12,15 +12,26 @@ import React, {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  TEXT_DEFAULT_BOX_WIDTH,
+  TEXT_DEFAULT_FONT_SIZE,
   TEXT_HIT_SLOP_TOUCH_PX,
   TEXT_LINE_HEIGHT,
   TEXT_MIN_BOX_WIDTH,
+  clampTextAnnotationPosition,
+  clampTextFontSize,
+  drawTextAnnotation,
+  duplicateTextAnnotation as cloneTextAnnotation,
   findItemIndexAtOffset,
+  getTextAnnotationRect,
+  getTextFontFamilyOptions,
+  getTextFontSizeOptions,
+  getTextResizeHandlePoints,
   measureTextAnnotationBox,
+  normalizeTextAnnotation,
   normalizeForSearch,
+  resizeTextAnnotationWidth,
   textAnnotationContains,
-  textLineDrawX,
-  wrapTextAnnotationLines,
+  textAnnotationsEquivalent,
 } from '@/lib/editor/pdf-text-layout'
 import { renderStrokeToCtx } from '@/lib/editor/pdf-stroke'
 import {
@@ -71,8 +82,11 @@ import {
   FolderOpen,
   Hand,
   Check,
-  GripHorizontal,
   List,
+  MoveDiagonal2,
+  Strikethrough,
+  Underline,
+  CopyPlus,
 } from 'lucide-react'
 import FileExplorerModal from '@/components/FileExplorerModal'
 import { uploadFile, getFileSignedUrl, downloadFile } from '@/lib/file-storage'
@@ -127,6 +141,8 @@ export interface TextAnnotation {
   color: string
   bold?: boolean
   italic?: boolean
+  underline?: boolean
+  strikethrough?: boolean
   fontFamily?: string
   /** Horizontal alignment of the wrapped lines (default 'left'). */
   textAlign?: 'left' | 'center' | 'right'
@@ -207,6 +223,20 @@ interface PdfAnnotationEditorProps {
 // ============================================================================
 
 const COLORS = ['#000000', '#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#84cc16', '#ec4899', '#ffffff']
+const COLOR_NAMES: Record<string, string> = {
+  '#000000': 'Black',
+  '#ef4444': 'Red',
+  '#3b82f6': 'Blue',
+  '#22c55e': 'Green',
+  '#f59e0b': 'Amber',
+  '#84cc16': 'Lime',
+  '#ec4899': 'Pink',
+  '#ffffff': 'White',
+}
+/** `<input type="color">` only accepts #rrggbb; map anything else to a safe fallback. */
+function toColorInputValue(value: string): string {
+  return /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : '#000000'
+}
 const STICKY_COLORS: Record<StickyColor, string> = {
   yellow: '#fef08a',
   blue: '#bfdbfe',
@@ -216,8 +246,6 @@ const STICKY_COLORS: Record<StickyColor, string> = {
 const MIN_ZOOM = 0.25
 const MAX_ZOOM = 4
 const ZOOM_STEP = 0.1
-const DEFAULT_FONT_SIZE = 16
-
 // Widths of the portalled top-bar popovers (needed to anchor them under a trigger)
 const POPOVER_WIDTHS = { color: 150, size: 224, zoom: 256 } as const
 const POPOVER_GAP_PX = 8
@@ -244,6 +272,18 @@ function haptic(ms = 8): void {
 
 function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
+}
+
+/** True when keyboard input belongs to a form field/contentEditable surface. */
+function isEditableElement(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el || typeof el.tagName !== 'string') return false
+  return (
+    el.tagName === 'INPUT' ||
+    el.tagName === 'TEXTAREA' ||
+    el.tagName === 'SELECT' ||
+    el.isContentEditable === true
+  )
 }
 
 /** Live accent colour for on-canvas selection chrome (falls back to glass lime). */
@@ -378,18 +418,29 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
      * re-registered on every zoom/page change (which is every frame of a pinch).
      */
     const emitChangeRef = useRef<(next: PdfAnnotationPage[], pg?: number, z?: number) => void>(() => {})
-    // Editing UI wrapper (textarea + formatting toolbar) — keeps the edit session alive
-    // while the user interacts with its own toolbar
-    const editingWrapperRef = useRef<HTMLDivElement>(null)
+    /** Guards against committing the same edit twice within one React batch. */
+    const finishingEditRef = useRef(false)
+    /** Latest `commitText` closure, used by deferred blur / wheel navigation handlers. */
+    const commitTextRef = useRef<() => PdfAnnotationPage[] | null>(() => null)
+    /** Pending deferred blur-commit timer. */
+    const blurCommitTimerRef = useRef<number | null>(null)
+    /** True once a Select-tool drag/resize actually changed the selected annotation. */
+    const selectDidModifyRef = useRef(false)
+    /** Pages snapshot taken when a Select-tool drag/resize starts, for clean cancellation. */
+    const dragStartPagesRef = useRef<PdfAnnotationPage[] | null>(null)
+    /** Coalesces repeated arrow-key nudges into a single undo step. */
+    const nudgeHistoryRef = useRef<{ time: number; idx: number } | null>(null)
     // Typography remembered from the last edited text box, applied to new ones
     const lastTextStyleRef = useRef<{
       fontSize: number
       bold?: boolean
       italic?: boolean
+      underline?: boolean
+      strikethrough?: boolean
       fontFamily?: string
       textAlign?: 'left' | 'center' | 'right'
     }>({
-      fontSize: DEFAULT_FONT_SIZE,
+      fontSize: TEXT_DEFAULT_FONT_SIZE,
     })
 
     // Canvas dimensions (set after PDF page renders)
@@ -407,6 +458,8 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     const [showThumbnails, setShowThumbnails] = useState(false)
     const [deleteConfirmIdx, setDeleteConfirmIdx] = useState<number | null>(null)
     const [thumbnailUrls, setThumbnailUrls] = useState<string[]>([])
+    /** Monotonic token so slow thumbnail renders from older page states are dropped. */
+    const thumbnailRenderIdRef = useRef(0)
 
     // Refs for stable access inside non-reactive listeners (e.g. wheel handler)
     const pagesRef = useRef(pages)
@@ -450,6 +503,13 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       setShapePreview(null)
       setResizeHandle(null)
       setDragOffset(null)
+      selectDidModifyRef.current = false
+      if (dragStartPagesRef.current) {
+        // A cancelled drag (palm, second finger, pointer cancel) must not leave
+        // half-moved annotations in local state without an onChange/history entry.
+        setPages(dragStartPagesRef.current)
+        dragStartPagesRef.current = null
+      }
       panDragRef.current = null
       setIsPanning(false)
       activePointerIdRef.current = null
@@ -487,20 +547,30 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       []
     )
 
-    // Keep the wrap width in state while the user drags the textarea's horizontal resize
-    // handle, so the wrapped line count (and thus the box height) updates live.
+    // Focus a freshly opened text editor and put the caret at the end so
+    // re-editing an existing box appends naturally instead of prepending.
     useEffect(() => {
       if (!editingText) return
       const el = textAreaRef.current
-      if (!el || typeof ResizeObserver === 'undefined') return
-      const observer = new ResizeObserver(() => {
-        const width = el.offsetWidth / zoom
-        setEditingText(prev => (prev && Math.abs(prev.width - width) > 0.5 ? { ...prev, width } : prev))
-      })
-      observer.observe(el)
-      return () => observer.disconnect()
+      if (!el) return
+      const end = el.value.length
+      el.focus()
+      try {
+        el.setSelectionRange(end, end)
+      } catch {
+        /* some webviews restrict selection APIs on freshly mounted textareas */
+      }
+      // Only when a different annotation starts editing — not on every keystroke.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [editingText?.id, zoom])
+    }, [editingText?.id])
+
+    // Clear a pending deferred blur-commit timer on unmount.
+    useEffect(() => () => {
+      if (blurCommitTimerRef.current !== null) {
+        window.clearTimeout(blurCommitTimerRef.current)
+        blurCommitTimerRef.current = null
+      }
+    }, [])
 
     // Page slide animation
     const [pageAnim, setPageAnim] = useState<'exit-up' | 'exit-down' | 'enter-from-bottom' | 'enter-from-top' | null>(null)
@@ -524,6 +594,8 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
 
     // File picker (select existing uploaded file)
     const [showFilePicker, setShowFilePicker] = useState(false)
+    // PDF export progress (prevents duplicate exports and gives button feedback)
+    const [isExporting, setIsExporting] = useState(false)
 
     // Text layer state & refs
     const [showTextLayer, setShowTextLayer] = useState(false)
@@ -551,6 +623,17 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     const currentPageEntry = pages.find(p => p.pageNumber === currentPage)
     const currentPageIsBlank = currentPageEntry?.isBlank ?? false
     const currentPagePdfNumber = currentPageEntry?.pdfPageNumber ?? (currentPage + 1)
+    // Logical (zoom-independent) page bounds used to keep text boxes on the page.
+    const pageLogicalWidth = naturalWidth > 0
+      ? naturalWidth
+      : canvasWidth > 0
+        ? canvasWidth / zoom
+        : 595
+    const pageLogicalHeight = naturalHeight > 0
+      ? naturalHeight
+      : canvasHeight > 0
+        ? canvasHeight / zoom
+        : 842
 
     // ────────────────────────────────────────────────────────
     // Imperative handle
@@ -574,6 +657,12 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         setCurrentPage(data.currentPage)
         setTotalPages(data.totalPages)
         setZoom(data.zoom)
+        setHistory([data.pages])
+        setHistoryIdx(0)
+        setEditingText(null)
+        setSelectedId(null)
+        setResizeHandle(null)
+        setDragOffset(null)
       },
     }))
 
@@ -647,33 +736,86 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       [historyIdx]
     )
 
+    /** Restore a history snapshot, keeping page count/current page in sync (undo of page insert/delete). */
+    const applyHistorySnapshot = useCallback(
+      (nextPages: PdfAnnotationPage[]) => {
+        const newTotal = Math.max(
+          nextPages.length,
+          ...nextPages.map(p => p.pageNumber + 1),
+          1,
+        )
+        const newCurrent = Math.min(currentPageRef.current, Math.max(0, newTotal - 1))
+        setPages(nextPages)
+        setTotalPages(newTotal)
+        setCurrentPage(newCurrent)
+        setSelectedId(prev => {
+          if (!prev) return null
+          const page = nextPages.find(p => p.pageNumber === newCurrent)
+          if (!page) return null
+          const exists =
+            page.textAnnotations.some(t => t.id === prev) ||
+            page.shapes.some(s => s.id === prev) ||
+            page.strokes.some(s => s.id === prev) ||
+            (page.stickyNotes ?? []).some(sn => sn.id === prev)
+          return exists ? prev : null
+        })
+        setResizeHandle(null)
+        setDragOffset(null)
+        if (newCurrent !== currentPageRef.current) persistPagePosition(newCurrent)
+        if (value?.pdfStoragePath) {
+          onChange({
+            pdfStoragePath: value.pdfStoragePath,
+            pages: nextPages,
+            currentPage: newCurrent,
+            totalPages: newTotal,
+            zoom: zoomRef.current,
+          })
+        }
+      },
+      [value?.pdfStoragePath, onChange, persistPagePosition]
+    )
+
     const undo = useCallback(() => {
       if (historyIdx <= 0) return
       const prevIdx = historyIdx - 1
-      const prevPages = history[prevIdx]
-      setPages(prevPages)
       setHistoryIdx(prevIdx)
-      emitChange(prevPages)
-    }, [historyIdx, history, emitChange])
+      applyHistorySnapshot(history[prevIdx])
+    }, [historyIdx, history, applyHistorySnapshot])
 
     const redo = useCallback(() => {
       if (historyIdx >= history.length - 1) return
       const nextIdx = historyIdx + 1
-      const nextPages = history[nextIdx]
-      setPages(nextPages)
       setHistoryIdx(nextIdx)
-      emitChange(nextPages)
-    }, [historyIdx, history, emitChange])
+      applyHistorySnapshot(history[nextIdx])
+    }, [historyIdx, history, applyHistorySnapshot])
 
     // ────────────────────────────────────────────────────────
     // Text annotation editing
     // ────────────────────────────────────────────────────────
+    /** Remember typography for the next newly placed text box. */
+    const rememberTextStyle = useCallback((ta: TextAnnotation) => {
+      lastTextStyleRef.current = {
+        fontSize: ta.fontSize,
+        bold: ta.bold,
+        italic: ta.italic,
+        underline: ta.underline,
+        strikethrough: ta.strikethrough,
+        fontFamily: ta.fontFamily,
+        textAlign: ta.textAlign,
+      }
+    }, [])
+
     /**
      * Re-open a committed text annotation for editing. The committed copy stays in
      * `pages` (and is hidden from the canvas while editing) until it is committed
      * again, so focus changes never lose the annotation.
      */
     const startEditingText = useCallback((ta: TextAnnotation) => {
+      if (blurCommitTimerRef.current !== null) {
+        window.clearTimeout(blurCommitTimerRef.current)
+        blurCommitTimerRef.current = null
+      }
+      finishingEditRef.current = false
       setEditingText({ ...ta })
       setSelectedId(null)
       setDragOffset(null)
@@ -682,26 +824,29 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
 
     /** Update the annotation being edited (live — box size and wrapping recompute immediately). */
     const updateEditingText = useCallback((updates: Partial<TextAnnotation>) => {
-      setEditingText(prev => (prev ? { ...prev, ...updates } : prev))
+      setEditingText(prev => {
+        if (!prev) return prev
+        const next = { ...prev, ...updates }
+        if (updates.fontSize !== undefined) {
+          next.fontSize = clampTextFontSize(updates.fontSize, prev.fontSize)
+        }
+        return next
+      })
     }, [])
 
     const adjustEditingFontSize = useCallback((delta: number) => {
       setEditingText(prev =>
-        prev ? { ...prev, fontSize: Math.max(8, Math.min(96, prev.fontSize + delta)) } : prev
+        prev ? { ...prev, fontSize: clampTextFontSize(prev.fontSize + delta, prev.fontSize) } : prev
       )
     }, [])
 
     /** Commit the in-progress text edit. Returns the updated pages (or null if there was nothing to commit). */
     const commitText = useCallback((): PdfAnnotationPage[] | null => {
       if (!editingText) return null
+      if (finishingEditRef.current) return null
+      finishingEditRef.current = true
       // Remember the typography for the next new text box
-      lastTextStyleRef.current = {
-        fontSize: editingText.fontSize,
-        bold: editingText.bold,
-        italic: editingText.italic,
-        fontFamily: editingText.fontFamily,
-        textAlign: editingText.textAlign,
-      }
+      rememberTextStyle(editingText)
       const keep = editingText.text.trim().length > 0
       const existing = pages
         .find(p => p.pageNumber === currentPage)
@@ -714,30 +859,16 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         return null
       }
 
-      // Persist the same box the user saw while editing: manual width from the DOM in case
-      // the resize observer has not caught up, height from the wrapped content lines
-      const domWidth = textAreaRef.current ? textAreaRef.current.offsetWidth / zoom : 0
-      const effectiveText: TextAnnotation =
-        domWidth > 0 && Math.abs(domWidth - editingText.width) > 0.5
-          ? { ...editingText, width: domWidth }
-          : editingText
-      const box = measureTextAnnotationBox(effectiveText)
-      const finalText: TextAnnotation = { ...effectiveText, width: box.width, height: box.height }
+      // Persist canonical geometry measured from the wrapped content and keep
+      // the box reachable on the page.
+      const finalText: TextAnnotation = normalizeTextAnnotation(
+        editingText,
+        pageLogicalWidth,
+        pageLogicalHeight,
+      )
 
       // Nothing was actually changed → just close (no noise in the undo history)
-      if (
-        existing &&
-        keep &&
-        existing.text === finalText.text &&
-        existing.fontSize === finalText.fontSize &&
-        existing.color === finalText.color &&
-        !!existing.bold === !!finalText.bold &&
-        !!existing.italic === !!finalText.italic &&
-        (existing.fontFamily ?? 'sans-serif') === (finalText.fontFamily ?? 'sans-serif') &&
-        (existing.textAlign ?? 'left') === (finalText.textAlign ?? 'left') &&
-        Math.abs(existing.width - finalText.width) < 0.01 &&
-        Math.abs(existing.height - finalText.height) < 0.01
-      ) {
+      if (existing && keep && textAnnotationsEquivalent(existing, finalText)) {
         setEditingText(null)
         return null
       }
@@ -755,13 +886,80 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       emitChange(newPages)
       setEditingText(null)
       return newPages
-    }, [editingText, currentPage, pages, zoom, updatePageAnnotations, pushHistory, emitChange])
+    }, [
+      editingText,
+      currentPage,
+      pages,
+      pageLogicalWidth,
+      pageLogicalHeight,
+      rememberTextStyle,
+      updatePageAnnotations,
+      pushHistory,
+      emitChange,
+    ])
+
+    // Keep the latest commit closure available to deferred handlers (blur / wheel page turn).
+    useEffect(() => {
+      commitTextRef.current = commitText
+    }, [commitText])
+
+    /**
+     * Commit when focus leaves the whole editor (e.g. clicking the note list or
+     * another part of the app). Focus moving between controls inside the editor
+     * (formatting bars, bottom dock, selects, colour inputs) keeps the session
+     * alive. The check is deferred a tick so native selects/colour pickers can
+     * settle their focus target first.
+     */
+    const handleEditorBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+      if (!editingText) return
+      const container = e.currentTarget
+      const next = e.relatedTarget as Node | null
+      if (next && container.contains(next)) return
+      if (next) {
+        // Focus moved to another part of the app (e.g. the note list): commit
+        // synchronously so the edit lands before any click handler switches notes.
+        if (blurCommitTimerRef.current !== null) {
+          window.clearTimeout(blurCommitTimerRef.current)
+          blurCommitTimerRef.current = null
+        }
+        commitTextRef.current()
+        return
+      }
+      if (blurCommitTimerRef.current !== null) {
+        window.clearTimeout(blurCommitTimerRef.current)
+      }
+      blurCommitTimerRef.current = window.setTimeout(() => {
+        blurCommitTimerRef.current = null
+        const active = document.activeElement
+        if (active && active !== document.body && container.contains(active)) return
+        commitTextRef.current()
+      }, 0)
+    }
+
+    // Any pointer interaction outside the editor while editing text (e.g. a
+    // sidebar note row) commits immediately in the capture phase, before that
+    // control's own click handler can navigate away.
+    useEffect(() => {
+      if (!editingText) return
+      const onPointerDownCapture = (ev: PointerEvent) => {
+        const container = containerRef.current
+        const target = ev.target as Node | null
+        if (!container || !target || container.contains(target)) return
+        commitTextRef.current()
+      }
+      window.addEventListener('pointerdown', onPointerDownCapture, true)
+      return () => window.removeEventListener('pointerdown', onPointerDownCapture, true)
+      // Re-attach only when an edit session opens or closes.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editingText?.id])
 
     // ────────────────────────────────────────────────────────
     // Insert / delete blank pages
     // ────────────────────────────────────────────────────────
     const insertBlankPage = useCallback(
       (afterIndex: number) => {
+        // Include any in-progress text edit in the page list before restructuring
+        const basePages = (editingText ? commitText() : null) ?? pages
         const insertAt = afterIndex + 1
         const blankPage: PdfAnnotationPage = {
           pageNumber: insertAt,
@@ -772,14 +970,15 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           stickyNotes: [],
         }
         const newPages = [
-          ...pages.slice(0, insertAt),
+          ...basePages.slice(0, insertAt),
           blankPage,
-          ...pages.slice(insertAt).map(p => ({ ...p, pageNumber: p.pageNumber + 1 })),
+          ...basePages.slice(insertAt).map(p => ({ ...p, pageNumber: p.pageNumber + 1 })),
         ]
         const newTotal = newPages.length
         setPages(newPages)
         setTotalPages(newTotal)
         setCurrentPage(insertAt)
+        setSelectedId(null)
         persistPagePosition(insertAt)
         pushHistory(newPages)
         if (value?.pdfStoragePath) {
@@ -792,13 +991,14 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           })
         }
       },
-      [pages, pushHistory, persistPagePosition, onChange, value, zoom]
+      [pages, editingText, commitText, pushHistory, persistPagePosition, onChange, value, zoom]
     )
 
     const deletePage = useCallback(
       (index: number) => {
-        if (pages.length <= 1) return
-        const newPages = pages
+        const basePages = (editingText ? commitText() : null) ?? pages
+        if (basePages.length <= 1) return
+        const newPages = basePages
           .filter(p => p.pageNumber !== index)
           .map(p => (p.pageNumber > index ? { ...p, pageNumber: p.pageNumber - 1 } : p))
         const newTotal = newPages.length
@@ -806,6 +1006,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         setPages(newPages)
         setTotalPages(newTotal)
         setCurrentPage(newCurrent)
+        setSelectedId(null)
         persistPagePosition(newCurrent)
         setDeleteConfirmIdx(null)
         pushHistory(newPages)
@@ -819,72 +1020,111 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           })
         }
       },
-      [pages, currentPage, pushHistory, persistPagePosition, onChange, value, zoom]
+      [pages, editingText, commitText, currentPage, pushHistory, persistPagePosition, onChange, value, zoom]
     )
 
     // ────────────────────────────────────────────────────────
     // Text formatting helpers
     // ────────────────────────────────────────────────────────
-    const toggleTextBold = useCallback(
-      (id: string) => {
+    /**
+     * Apply a change to a committed text annotation: recomputes its measured
+     * box, remembers the typography for future boxes, clamps it to the page and
+     * records one undo step. No-ops when nothing actually changed.
+     */
+    const updateTextAnnotation = useCallback(
+      (id: string, updater: (ta: TextAnnotation) => TextAnnotation) => {
+        const pageAnnot = getPageAnnotations(currentPage)
+        const target = pageAnnot.textAnnotations.find(t => t.id === id)
+        if (!target) return
+        const updated = normalizeTextAnnotation(
+          updater(target),
+          pageLogicalWidth,
+          pageLogicalHeight,
+        )
+        if (textAnnotationsEquivalent(target, updated)) return
+        rememberTextStyle(updated)
         const newPages = updatePageAnnotations(currentPage, page => ({
           ...page,
-          textAnnotations: page.textAnnotations.map(t =>
-            t.id === id ? { ...t, bold: !t.bold } : t
-          ),
+          textAnnotations: page.textAnnotations.map(t => (t.id === id ? updated : t)),
         }))
         setPages(newPages)
         pushHistory(newPages)
         emitChange(newPages)
       },
-      [currentPage, updatePageAnnotations, pushHistory, emitChange]
+      [
+        currentPage,
+        getPageAnnotations,
+        pageLogicalWidth,
+        pageLogicalHeight,
+        rememberTextStyle,
+        updatePageAnnotations,
+        pushHistory,
+        emitChange,
+      ]
+    )
+
+    const toggleTextBold = useCallback(
+      (id: string) =>
+        updateTextAnnotation(id, t => ({ ...t, bold: !t.bold })),
+      [updateTextAnnotation]
     )
 
     const toggleTextItalic = useCallback(
-      (id: string) => {
-        const newPages = updatePageAnnotations(currentPage, page => ({
-          ...page,
-          textAnnotations: page.textAnnotations.map(t =>
-            t.id === id ? { ...t, italic: !t.italic } : t
-          ),
-        }))
-        setPages(newPages)
-        pushHistory(newPages)
-        emitChange(newPages)
-      },
-      [currentPage, updatePageAnnotations, pushHistory, emitChange]
+      (id: string) =>
+        updateTextAnnotation(id, t => ({ ...t, italic: !t.italic })),
+      [updateTextAnnotation]
+    )
+
+    const toggleTextUnderline = useCallback(
+      (id: string) =>
+        updateTextAnnotation(id, t => ({ ...t, underline: !t.underline })),
+      [updateTextAnnotation]
+    )
+
+    const toggleTextStrikethrough = useCallback(
+      (id: string) =>
+        updateTextAnnotation(id, t => ({ ...t, strikethrough: !t.strikethrough })),
+      [updateTextAnnotation]
     )
 
     const changeTextAlign = useCallback(
-      (id: string, align: 'left' | 'center' | 'right') => {
-        const newPages = updatePageAnnotations(currentPage, page => ({
-          ...page,
-          textAnnotations: page.textAnnotations.map(t =>
-            t.id === id ? { ...t, textAlign: align } : t
-          ),
-        }))
-        setPages(newPages)
-        pushHistory(newPages)
-        emitChange(newPages)
-      },
-      [currentPage, updatePageAnnotations, pushHistory, emitChange]
+      (id: string, align: 'left' | 'center' | 'right') =>
+        updateTextAnnotation(id, t => ({ ...t, textAlign: align })),
+      [updateTextAnnotation]
     )
 
     const changeTextFontSize = useCallback(
-      (id: string, delta: number) => {
-        const newPages = updatePageAnnotations(currentPage, page => ({
-          ...page,
-          textAnnotations: page.textAnnotations.map(t =>
-            t.id === id
-              ? { ...t, fontSize: Math.max(8, Math.min(96, t.fontSize + delta)) }
-              : t
-          ),
-        }))
-        setPages(newPages)
-        pushHistory(newPages)
-        emitChange(newPages)
+      (id: string, delta: number) =>
+        updateTextAnnotation(id, t => ({
+          ...t,
+          fontSize: clampTextFontSize(t.fontSize + delta, t.fontSize),
+        })),
+      [updateTextAnnotation]
+    )
+
+    const setTextFontSize = useCallback(
+      (id: string, size: number) =>
+        updateTextAnnotation(id, t => ({
+          ...t,
+          fontSize: clampTextFontSize(size, t.fontSize),
+        })),
+      [updateTextAnnotation]
+    )
+
+    const changeTextFontFamily = useCallback(
+      (id: string, family: string) =>
+        updateTextAnnotation(id, t => ({ ...t, fontFamily: family })),
+      [updateTextAnnotation]
+    )
+
+    const changeTextColor = useCallback(
+      (id: string, newColor: string) => {
+        // The top-bar colour is shared by strokes and text; picking a text
+        // colour makes it the current colour for the next text box too.
+        setColor(newColor)
+        updateTextAnnotation(id, t => ({ ...t, color: newColor }))
       },
-      [currentPage, updatePageAnnotations, pushHistory, emitChange]
+      [updateTextAnnotation]
     )
 
     // ────────────────────────────────────────────────────────
@@ -961,42 +1201,16 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       [currentPage, zoom, getPageAnnotations, updatePageAnnotations, emitChange, touchUI]
     )
 
-    // ────────────────────────────────────────────────────────
-    // Text color helper
-    // ────────────────────────────────────────────────────────
-    const changeTextColor = useCallback(
-      (id: string, newColor: string) => {
-        const newPages = updatePageAnnotations(currentPage, page => ({
-          ...page,
-          textAnnotations: page.textAnnotations.map(t =>
-            t.id === id ? { ...t, color: newColor } : t
-          ),
-        }))
-        setPages(newPages)
-        pushHistory(newPages)
-        emitChange(newPages)
-      },
-      [currentPage, updatePageAnnotations, pushHistory, emitChange]
-    )
-
-    const changeTextFontFamily = useCallback(
-      (id: string, family: string) => {
-        const newPages = updatePageAnnotations(currentPage, page => ({
-          ...page,
-          textAnnotations: page.textAnnotations.map(t =>
-            t.id === id ? { ...t, fontFamily: family } : t
-          ),
-        }))
-        setPages(newPages)
-        pushHistory(newPages)
-        emitChange(newPages)
-      },
-      [currentPage, updatePageAnnotations, pushHistory, emitChange]
-    )
-
-    /** Remove a text annotation entirely (used by the touch trash button). */
+    /** Remove a committed text annotation, or discard an unsaved new box. */
     const deleteTextAnnotation = useCallback(
       (id: string) => {
+        const exists = getPageAnnotations(currentPage).textAnnotations.some(t => t.id === id)
+        if (editingText?.id === id) {
+          finishingEditRef.current = true
+          setEditingText(null)
+        }
+        setSelectedId(null)
+        if (!exists) return
         const newPages = updatePageAnnotations(currentPage, page => ({
           ...page,
           textAnnotations: page.textAnnotations.filter(t => t.id !== id),
@@ -1004,10 +1218,45 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         setPages(newPages)
         pushHistory(newPages)
         emitChange(newPages)
-        setEditingText(null)
-        setSelectedId(null)
       },
-      [currentPage, updatePageAnnotations, pushHistory, emitChange]
+      [currentPage, editingText, getPageAnnotations, updatePageAnnotations, pushHistory, emitChange]
+    )
+
+    /** Duplicate a text annotation with a small diagonal offset and select the copy. */
+    const duplicateText = useCallback(
+      (id: string) => {
+        const source = getPageAnnotations(currentPage).textAnnotations.find(t => t.id === id)
+        if (!source) return
+        const copy = cloneTextAnnotation(
+          source,
+          uid(),
+          pageLogicalWidth,
+          pageLogicalHeight,
+          touchUI ? 20 : 16,
+        )
+        const newPages = updatePageAnnotations(currentPage, page => ({
+          ...page,
+          textAnnotations: [...page.textAnnotations, copy],
+        }))
+        rememberTextStyle(copy)
+        setPages(newPages)
+        pushHistory(newPages)
+        emitChange(newPages)
+        setEditingText(null)
+        setTool('select')
+        setSelectedId(copy.id)
+      },
+      [
+        currentPage,
+        getPageAnnotations,
+        pageLogicalWidth,
+        pageLogicalHeight,
+        touchUI,
+        rememberTextStyle,
+        updatePageAnnotations,
+        pushHistory,
+        emitChange,
+      ]
     )
 
     const deleteStickyNote = useCallback(
@@ -1027,6 +1276,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     // Thumbnail rendering
     // ────────────────────────────────────────────────────────
     const renderThumbnails = useCallback(async () => {
+      const renderId = ++thumbnailRenderIdRef.current
       const urls: string[] = []
       const thumbScale = 0.18
       for (let i = 0; i < pages.length; i++) {
@@ -1081,28 +1331,30 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             drawShape(thumbCtx, shape, thumbScale)
           }
           for (const ta of pageAnnot.textAnnotations) {
-            thumbCtx.save()
-            thumbCtx.font = `${ta.italic ? 'italic ' : ''}${ta.bold ? 'bold ' : ''}${ta.fontSize * thumbScale}px ${ta.fontFamily ?? 'sans-serif'}`
-            thumbCtx.fillStyle = ta.color
-            wrapTextAnnotationLines(ta, ta.width).forEach((line, li) => {
-              thumbCtx!.fillText(line, textLineDrawX(thumbCtx!, ta, line, thumbScale), (ta.y + ta.fontSize + li * ta.fontSize * TEXT_LINE_HEIGHT) * thumbScale)
-            })
-            thumbCtx.restore()
+            drawTextAnnotation(thumbCtx, ta, thumbScale)
           }
           urls.push(thumbCanvas.toDataURL())
         }
 
         thumbCanvas.remove()
       }
+      if (renderId !== thumbnailRenderIdRef.current) return
       setThumbnailUrls(urls)
     }, [pdfDoc, pages, naturalWidth, naturalHeight])
 
     useEffect(() => {
-      if (showThumbnails) {
-        renderThumbnails()
+      if (!showThumbnails) return
+      // Debounce so dragging/typing doesn't rerender every page's thumbnail on
+      // each intermediate state; the latest annotation state wins.
+      const timer = window.setTimeout(() => {
+        void renderThumbnails()
+      }, 180)
+      return () => {
+        window.clearTimeout(timer)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        thumbnailRenderIdRef.current++
       }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [showThumbnails, pdfDoc, pages.length])
+    }, [showThumbnails, pdfDoc, renderThumbnails])
 
     // ────────────────────────────────────────────────────────
     // Load PDF from storage
@@ -1381,28 +1633,35 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       // Draw text annotations (the one being edited is shown by the textarea overlay instead)
       for (const ta of pageAnnot.textAnnotations) {
         if (editingText && ta.id === editingText.id) continue
-        ctx.save()
-        const fontStyle = `${ta.italic ? 'italic ' : ''}${ta.bold ? 'bold ' : ''}${ta.fontSize * scale}px ${ta.fontFamily ?? 'sans-serif'}`
-        ctx.font = fontStyle
-        ctx.fillStyle = ta.color
-        const lines = wrapTextAnnotationLines(ta, ta.width)
-        lines.forEach((line, i) => {
-          ctx.fillText(line, textLineDrawX(ctx, ta, line, scale), (ta.y + ta.fontSize + i * ta.fontSize * TEXT_LINE_HEIGHT) * scale)
-        })
+        drawTextAnnotation(ctx, ta, scale)
         if (ta.id === selectedId) {
+          const rect = getTextAnnotationRect(ta)
+          ctx.save()
           ctx.strokeStyle = selectionColor
           ctx.lineWidth = 1.5
           ctx.setLineDash([5, 4])
           ctx.strokeRect(
-            ta.x * scale - 2,
-            ta.y * scale - 2,
-            ta.width * scale + 4,
-            (ta.height || ta.fontSize * 1.5) * scale + 4
+            rect.x * scale - 2,
+            rect.y * scale - 2,
+            rect.width * scale + 4,
+            rect.height * scale + 4
           )
+          // Drag grips for resizing the box width without entering edit mode
+          ctx.setLineDash([])
+          ctx.fillStyle = selectionColor
+          ctx.strokeStyle = '#ffffff'
+          ctx.lineWidth = 1.5
+          const handleRadius = touchUI ? 7 : 4.5
+          for (const handle of getTextResizeHandlePoints(ta)) {
+            ctx.beginPath()
+            ctx.arc(handle.x * scale, handle.y * scale, handleRadius, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.stroke()
+          }
+          ctx.restore()
         }
-        ctx.restore()
       }
-    }, [canvasWidth, canvasHeight, currentPage, zoom, pages, isDrawing, currentStrokePoints, tool, color, strokeSize, shapePreview, selectedId, editingText, getPageAnnotations, touchUI])
+    }, [canvasWidth, canvasHeight, currentPage, zoom, isDrawing, currentStrokePoints, tool, color, strokeSize, shapePreview, selectedId, editingText, getPageAnnotations, touchUI])
 
     useEffect(() => {
       renderAnnotations()
@@ -1535,6 +1794,18 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       return { x: cx, y: cy, pressure: normalizePressure(pointerType, pressure) }
     }
 
+    /** Topmost text annotation under a logical page point (later boxes are drawn on top). */
+    const findTextAnnotationAt = useCallback(
+      (x: number, y: number, slop = 0): TextAnnotation | null => {
+        const list = getPageAnnotations(currentPage).textAnnotations
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (textAnnotationContains(list[i], x, y, slop)) return list[i]
+        }
+        return null
+      },
+      [currentPage, getPageAnnotations]
+    )
+
     // ────────────────────────────────────────────────────────
     // Pointer event handlers
     // ────────────────────────────────────────────────────────
@@ -1600,9 +1871,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
 
         // Double-tap a committed text annotation to re-open it for editing
         if (isDoubleClick && tool !== 'eraser') {
-          const hitText = getPageAnnotations(currentPage).textAnnotations.find(ta =>
-            textAnnotationContains(ta, pos.x, pos.y, textSlop)
-          )
+          const hitText = findTextAnnotationAt(pos.x, pos.y, textSlop)
           if (hitText) {
             startEditingText(hitText)
             return
@@ -1617,30 +1886,39 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           eraseAtPoint(pos)
         } else if (tool === 'text') {
           // Clicking an existing annotation edits it instead of stacking a new one on top
-          const existingText = getPageAnnotations(currentPage).textAnnotations.find(ta =>
-            textAnnotationContains(ta, pos.x, pos.y, textSlop)
-          )
+          const existingText = findTextAnnotationAt(pos.x, pos.y, textSlop)
           if (existingText) {
             startEditingText(existingText)
             return
           }
-          // Place a new text annotation (reusing the last used typography)
+          // Place a new text annotation (reusing the last used typography).
+          // Center/right-aligned styles anchor the visible text at the click
+          // point instead of offsetting it across the fixed-width box.
           const style = lastTextStyleRef.current
-          const newText: TextAnnotation = {
+          const align = style.textAlign ?? 'left'
+          const width = Math.min(
+            TEXT_DEFAULT_BOX_WIDTH,
+            Math.max(TEXT_MIN_BOX_WIDTH, pageLogicalWidth),
+          )
+          const anchorX =
+            pos.x - (align === 'center' ? width / 2 : align === 'right' ? width : 0)
+          const newText = normalizeTextAnnotation<TextAnnotation>({
             id: uid(),
-            x: pos.x,
+            x: anchorX,
             y: pos.y,
-            width: 200,
-            height: style.fontSize * 1.5,
+            width,
+            height: style.fontSize * TEXT_LINE_HEIGHT,
             text: '',
             fontSize: style.fontSize,
             color,
             ...(style.bold ? { bold: true } : {}),
             ...(style.italic ? { italic: true } : {}),
+            ...(style.underline ? { underline: true } : {}),
+            ...(style.strikethrough ? { strikethrough: true } : {}),
             ...(style.fontFamily ? { fontFamily: style.fontFamily } : {}),
-            ...(style.textAlign && style.textAlign !== 'left' ? { textAlign: style.textAlign } : {}),
-          }
-          setEditingText(newText)
+            ...(align !== 'left' ? { textAlign: align } : {}),
+          }, pageLogicalWidth, pageLogicalHeight)
+          startEditingText(newText)
         } else if (tool === 'rectangle' || tool === 'circle' || tool === 'arrow' || tool === 'line') {
           setIsDrawing(true)
           setShapeStart({ x: pos.x, y: pos.y })
@@ -1667,6 +1945,8 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           // Hit-test shapes and text
           const pageAnnot = getPageAnnotations(currentPage)
           let hit = false
+          selectDidModifyRef.current = false
+          dragStartPagesRef.current = null
           // Fingers need a much larger grab radius than a mouse cursor
           const HANDLE_RADIUS = (touchUI ? 18 : 8) / zoom
 
@@ -1690,12 +1970,29 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             }
           }
 
-          // Check text annotations
+          // Check resize handles on the currently selected text box next
+          if (!hit && selectedId) {
+            const selText = pageAnnot.textAnnotations.find(t => t.id === selectedId)
+            if (selText) {
+              for (const handle of getTextResizeHandlePoints(selText)) {
+                if (Math.hypot(pos.x - handle.x, pos.y - handle.y) < HANDLE_RADIUS) {
+                  setResizeHandle('text-' + handle.id)
+                  setDragOffset(null)
+                  hit = true
+                  break
+                }
+              }
+            }
+          }
+
+          // Check text annotations (topmost first)
           if (!hit) {
-            for (const ta of pageAnnot.textAnnotations) {
+            for (let i = pageAnnot.textAnnotations.length - 1; i >= 0; i--) {
+              const ta = pageAnnot.textAnnotations[i]
               if (textAnnotationContains(ta, pos.x, pos.y, touchUI ? TEXT_HIT_SLOP_TOUCH_PX / zoom : 0)) {
                 setSelectedId(ta.id)
                 setDragOffset({ x: pos.x - ta.x, y: pos.y - ta.y })
+                setResizeHandle(null)
                 hit = true
                 break
               }
@@ -1751,11 +2048,12 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
               return
             }
           }
+          dragStartPagesRef.current = hit ? pages : null
           setIsDrawing(hit)
         }
       },
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [disabled, tool, color, currentPage, zoom, pages, selectedId, strokeSize, editingText, commitText, startEditingText, getPageAnnotations, abortInteraction, touchUI]
+      [disabled, tool, color, currentPage, zoom, pages, selectedId, strokeSize, editingText, commitText, startEditingText, findTextAnnotationAt, getPageAnnotations, abortInteraction, touchUI, pageLogicalWidth, pageLogicalHeight, viewRotation, canvasWidth, canvasHeight]
     )
 
     const handlePointerMove = useCallback(
@@ -1823,25 +2121,51 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             strokeWidth: strokeSize,
           })
         } else if (tool === 'select' && selectedId && resizeHandle) {
-          // Resize selected shape via drag handle
-          const newPages = updatePageAnnotations(currentPage, page => {
-            const shapeIdx = page.shapes.findIndex(s => s.id === selectedId)
-            if (shapeIdx < 0) return page
-            const s = { ...page.shapes[shapeIdx] }
-            if (resizeHandle.includes('x1')) s.x1 = pos.x
-            if (resizeHandle.includes('x2')) s.x2 = pos.x
-            if (resizeHandle.includes('y1')) s.y1 = pos.y
-            if (resizeHandle.includes('y2')) s.y2 = pos.y
-            const updated = [...page.shapes]
-            updated[shapeIdx] = s
-            return { ...page, shapes: updated }
-          })
-          setPages(newPages)
+          if (resizeHandle.startsWith('text-')) {
+            // Resize selected text box width; height follows the wrapped lines
+            const target = getPageAnnotations(currentPage).textAnnotations.find(
+              t => t.id === selectedId
+            )
+            if (target) {
+              const next = resizeTextAnnotationWidth(
+                target,
+                pos.x - target.x,
+                pageLogicalWidth,
+              )
+              if (Math.abs(next.width - target.width) > 0.001) {
+                selectDidModifyRef.current = true
+              }
+              const newPages = updatePageAnnotations(currentPage, page => ({
+                ...page,
+                textAnnotations: page.textAnnotations.map(t =>
+                  t.id === selectedId ? next : t
+                ),
+              }))
+              setPages(newPages)
+            }
+          } else {
+            // Resize selected shape via drag handle
+            selectDidModifyRef.current = true
+            const newPages = updatePageAnnotations(currentPage, page => {
+              const shapeIdx = page.shapes.findIndex(s => s.id === selectedId)
+              if (shapeIdx < 0) return page
+              const s = { ...page.shapes[shapeIdx] }
+              if (resizeHandle.includes('x1')) s.x1 = pos.x
+              if (resizeHandle.includes('x2')) s.x2 = pos.x
+              if (resizeHandle.includes('y1')) s.y1 = pos.y
+              if (resizeHandle.includes('y2')) s.y2 = pos.y
+              const updated = [...page.shapes]
+              updated[shapeIdx] = s
+              return { ...page, shapes: updated }
+            })
+            setPages(newPages)
+          }
         } else if (tool === 'select' && selectedId && dragOffset) {
           // Move selected annotation
           const pageAnnot = getPageAnnotations(currentPage)
           const isStroke = pageAnnot.strokes.some(s => s.id === selectedId)
           if (isStroke) {
+            selectDidModifyRef.current = true
             const dx = pos.x - dragOffset.x
             const dy = pos.y - dragOffset.y
             const newPages = updatePageAnnotations(currentPage, page => ({
@@ -1860,12 +2184,27 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             const newPages = updatePageAnnotations(currentPage, page => {
               const textIdx = page.textAnnotations.findIndex(t => t.id === selectedId)
               if (textIdx >= 0) {
+                const target = page.textAnnotations[textIdx]
+                const next = clampTextAnnotationPosition(
+                  target,
+                  dx,
+                  dy,
+                  pageLogicalWidth,
+                  pageLogicalHeight,
+                )
+                if (
+                  Math.abs(next.x - target.x) > 0.001 ||
+                  Math.abs(next.y - target.y) > 0.001
+                ) {
+                  selectDidModifyRef.current = true
+                }
                 const updated = [...page.textAnnotations]
-                updated[textIdx] = { ...updated[textIdx], x: dx, y: dy }
+                updated[textIdx] = next
                 return { ...page, textAnnotations: updated }
               }
               const shapeIdx = page.shapes.findIndex(s => s.id === selectedId)
               if (shapeIdx >= 0) {
+                selectDidModifyRef.current = true
                 const s = page.shapes[shapeIdx]
                 const w = s.x2 - s.x1
                 const h = s.y2 - s.y1
@@ -1880,7 +2219,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         }
       },
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [isDrawing, tool, shapeStart, color, strokeSize, selectedId, dragOffset, currentPage, pages, eraseAtPoint, resizeHandle, getPageAnnotations, updatePageAnnotations, zoom]
+      [isDrawing, tool, shapeStart, color, strokeSize, selectedId, dragOffset, currentPage, pages, eraseAtPoint, resizeHandle, getPageAnnotations, updatePageAnnotations, zoom, pageLogicalWidth, pageLogicalHeight, viewRotation, canvasWidth, canvasHeight]
     )
 
     const handlePointerUp = useCallback(
@@ -1962,8 +2301,12 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           setShapeStart(null)
           setShapePreview(null)
         } else if (tool === 'select' && selectedId) {
-          pushHistory(pages)
-          emitChange(pages)
+          if (selectDidModifyRef.current) {
+            pushHistory(pages)
+            emitChange(pages)
+          }
+          selectDidModifyRef.current = false
+          dragStartPagesRef.current = null
         } else if (tool === 'eraser') {
           // Commit the erased state to history
           pushHistory(pages)
@@ -1976,7 +2319,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* already released */ }
       },
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [isDrawing, tool, currentStrokePoints, color, strokeSize, currentPage, shapeStart, selectedId, pages, zoom, shapeFilled, fillOpacity, doubleEndedArrow, touchUI]
+      [isDrawing, tool, currentStrokePoints, color, strokeSize, currentPage, shapeStart, selectedId, pages, zoom, shapeFilled, fillOpacity, doubleEndedArrow, touchUI, viewRotation, canvasWidth, canvasHeight]
     )
 
     /**
@@ -2004,6 +2347,8 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       commitText()
       setCurrentPage(pg)
       setSelectedId(null)
+      setResizeHandle(null)
+      setDragOffset(null)
       persistPagePosition(pg)
     }, [commitText, persistPagePosition])
 
@@ -2012,44 +2357,59 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     // ────────────────────────────────────────────────────────
     useEffect(() => {
       function handleKeyDown(e: KeyboardEvent) {
-        if (e.key === 'Delete' || e.key === 'Backspace') {
-          if (selectedId && tool === 'select' && !editingText) {
-            const newPages = updatePageAnnotations(currentPage, page => ({
-              ...page,
-              textAnnotations: page.textAnnotations.filter(t => t.id !== selectedId),
-              shapes: page.shapes.filter(s => s.id !== selectedId),
-              strokes: page.strokes.filter(s => s.id !== selectedId),
-            }))
-            setPages(newPages)
-            pushHistory(newPages)
-            emitChange(newPages)
-            setSelectedId(null)
-          }
+        const target = e.target as HTMLElement | null
+        const editable = isEditableElement(target)
+        const mod = e.metaKey || e.ctrlKey
+        const key = e.key.toLowerCase()
+        const pageTexts = pages.find(p => p.pageNumber === currentPage)?.textAnnotations ?? []
+        const selectedText = selectedId
+          ? pageTexts.find(t => t.id === selectedId) ?? null
+          : null
+
+        if (
+          (e.key === 'Delete' || e.key === 'Backspace') &&
+          !editable &&
+          !editingText &&
+          selectedId &&
+          tool === 'select'
+        ) {
+          e.preventDefault()
+          const newPages = updatePageAnnotations(currentPage, page => ({
+            ...page,
+            textAnnotations: page.textAnnotations.filter(t => t.id !== selectedId),
+            shapes: page.shapes.filter(s => s.id !== selectedId),
+            strokes: page.strokes.filter(s => s.id !== selectedId),
+            stickyNotes: (page.stickyNotes ?? []).filter(sn => sn.id !== selectedId),
+          }))
+          setPages(newPages)
+          pushHistory(newPages)
+          emitChange(newPages)
+          setSelectedId(null)
+          return
         }
         // Undo/redo keyboard shortcuts (leave native undo to focused text inputs while editing)
-        if ((e.metaKey || e.ctrlKey) && e.key === 'z') {
-          const target = e.target as HTMLElement
-          const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
-          if (!editingText && !isInput) {
+        if (mod && key === 'z') {
+          if (!editingText && !editable) {
             e.preventDefault()
             if (e.shiftKey) redo()
             else undo()
           }
+          return
         }
         // Find/search shortcut (Ctrl/Cmd+F)
-        if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+        if (mod && key === 'f') {
           e.preventDefault()
+          if (editingText) commitText()
           setSearchVisible(v => {
             if (!v) setSearchQuery('')
             return true
           })
+          return
         }
         // Select all page text while the text-selection tool is active
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && tool === 'textselect' && !editingText) {
-          const target = e.target as HTMLElement
-          const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
+        if (mod && key === 'a' && tool === 'textselect' && !editingText && !editable) {
           const layerEl = textLayerRef.current
-          if (!isInput && layerEl) {
+          if (layerEl) {
             e.preventDefault()
             const range = document.createRange()
             range.selectNodeContents(layerEl)
@@ -2057,44 +2417,132 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             sel?.removeAllRanges()
             sel?.addRange(range)
           }
+          return
         }
-        // Close search on Escape
+        // Close search on Escape, otherwise clear the current selection
         if (e.key === 'Escape') {
           if (searchVisible) {
             setSearchVisible(false)
             setSearchQuery('')
+          } else if (editingText && !editable) {
+            // Focus may be on a formatting button rather than the textarea
+            commitText()
+          } else if (!editingText && selectedId) {
+            setSelectedId(null)
+            setResizeHandle(null)
+            setDragOffset(null)
+          }
+          return
+        }
+        // Edit selected text with Enter / F2
+        if (
+          !editingText &&
+          !editable &&
+          !mod &&
+          tool === 'select' &&
+          selectedText &&
+          (e.key === 'Enter' || e.key === 'F2')
+        ) {
+          e.preventDefault()
+          startEditingText(selectedText)
+          return
+        }
+        // Ctrl/Cmd + B / I / U / D on the selected text box
+        if (
+          !editingText &&
+          !editable &&
+          mod &&
+          !e.altKey &&
+          tool === 'select' &&
+          selectedText
+        ) {
+          if (key === 'b' || key === 'i' || key === 'u') {
+            e.preventDefault()
+            if (key === 'b') toggleTextBold(selectedText.id)
+            else if (key === 'i') toggleTextItalic(selectedText.id)
+            else toggleTextUnderline(selectedText.id)
+            return
+          }
+          if (key === 'd') {
+            e.preventDefault()
+            duplicateText(selectedText.id)
+            return
           }
         }
         // Tool switching shortcuts (only when not editing text/textarea)
-        if (!editingText && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (!editingText && !editable && !mod && !e.altKey) {
+          // Arrow keys nudge a selected text box; Shift moves by 10 logical units.
+          if (
+            tool === 'select' &&
+            selectedText &&
+            (e.key === 'ArrowLeft' ||
+              e.key === 'ArrowRight' ||
+              e.key === 'ArrowUp' ||
+              e.key === 'ArrowDown')
+          ) {
+            e.preventDefault()
+            const step = e.shiftKey ? 10 : 1
+            const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0
+            const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0
+            const moved = clampTextAnnotationPosition(
+              selectedText,
+              selectedText.x + dx,
+              selectedText.y + dy,
+              pageLogicalWidth,
+              pageLogicalHeight,
+            )
+            if (moved.x !== selectedText.x || moved.y !== selectedText.y) {
+              const newPages = updatePageAnnotations(currentPage, page => ({
+                ...page,
+                textAnnotations: page.textAnnotations.map(t =>
+                  t.id === selectedText.id ? moved : t
+                ),
+              }))
+              setPages(newPages)
+              emitChange(newPages)
+              const now = Date.now()
+              const last = nudgeHistoryRef.current
+              if (last && now - last.time < 700 && historyIdx === last.idx) {
+                setHistory(prev => {
+                  if (historyIdx < 0 || historyIdx >= prev.length) return prev
+                  const next = [...prev]
+                  next[historyIdx] = newPages
+                  return next
+                })
+                nudgeHistoryRef.current = { time: now, idx: last.idx }
+              } else {
+                pushHistory(newPages)
+                nudgeHistoryRef.current = { time: now, idx: historyIdx + 1 }
+              }
+            }
+            return
+          }
           const keyToTool: Record<string, PdfTool> = {
             's': 'select', 'g': 'pan', 'p': 'pen', 'h': 'highlighter', 'e': 'eraser',
             't': 'text', 'r': 'rectangle', 'c': 'circle', 'a': 'arrow',
             'l': 'line', 'n': 'sticky', 'i': 'textselect',
           }
-          const nextTool = keyToTool[e.key.toLowerCase()]
+          const nextTool = keyToTool[key]
           if (nextTool) {
-            const target = e.target as HTMLElement
-            const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
-            if (!isInput) {
-              setTool(nextTool)
-              // The text-selection tool implies the text layer is enabled
-              if (nextTool === 'textselect') setShowTextLayer(true)
+            setTool(nextTool)
+            if (nextTool !== 'select') {
+              setSelectedId(null)
+              setResizeHandle(null)
+              setDragOffset(null)
             }
+            // The text-selection tool implies the text layer is enabled
+            if (nextTool === 'textselect') setShowTextLayer(true)
+            return
           }
           // Page navigation
           if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-            const target = e.target as HTMLElement
-            const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
-            if (!isInput && currentPage < totalPages - 1) {
+            if (currentPage < totalPages - 1) {
               e.preventDefault()
               goToPage(currentPage + 1)
             }
           }
           if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-            const target = e.target as HTMLElement
-            const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
-            if (!isInput && currentPage > 0) {
+            if (currentPage > 0) {
               e.preventDefault()
               goToPage(currentPage - 1)
             }
@@ -2103,7 +2551,30 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       }
       window.addEventListener('keydown', handleKeyDown)
       return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [selectedId, tool, editingText, currentPage, totalPages, updatePageAnnotations, pushHistory, emitChange, undo, redo, goToPage, searchVisible])
+    }, [
+      pages,
+      selectedId,
+      tool,
+      editingText,
+      currentPage,
+      totalPages,
+      historyIdx,
+      pageLogicalWidth,
+      pageLogicalHeight,
+      updatePageAnnotations,
+      pushHistory,
+      emitChange,
+      undo,
+      redo,
+      goToPage,
+      searchVisible,
+      commitText,
+      startEditingText,
+      toggleTextBold,
+      toggleTextItalic,
+      toggleTextUnderline,
+      duplicateText,
+    ])
 
     // ────────────────────────────────────────────────────────
     // Zoom
@@ -2151,6 +2622,15 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         case 180: return { dx: -dsx / zoom, dy: -dsy / zoom }
         case 270: return { dx: -dsy / zoom, dy: dsx / zoom }
         default:  return { dx: dsx / zoom, dy: dsy / zoom }
+      }
+    }
+    /** Direction pointing out of the logical bottom-right corner in screen space. */
+    function bottomRightOutward(): { dx: number; dy: number } {
+      switch (viewRotation) {
+        case 90:  return { dx: -1, dy: 1 }
+        case 180: return { dx: -1, dy: -1 }
+        case 270: return { dx: 1, dy: -1 }
+        default:  return { dx: 1, dy: 1 }
       }
     }
 
@@ -2320,6 +2800,9 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
               setPageAnim(scrollingDown ? 'exit-up' : 'exit-down')
               setTimeout(() => {
                 const newPg = scrollingDown ? pg + 1 : pg - 1
+                // Finish an in-progress text edit before the page changes so the
+                // textarea overlay never leaks onto the next page.
+                commitTextRef.current()
                 setCurrentPage(newPg)
                 el.scrollTop = scrollingDown ? 0 : 99999
                 // View state only — never emit a note change for a page flip.
@@ -2885,13 +3368,19 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     // Export annotated PDF
     // ────────────────────────────────────────────────────────
     const handleExportPdf = useCallback(async () => {
-      if (!pdfDoc && !pages.some(p => p.isBlank)) return
+      if (isExporting) return
+      // Include the text box currently being edited, if any, and export from the
+      // returned snapshot so stale `pages` state cannot omit it.
+      const committedPages = editingText ? commitText() : null
+      const pagesToExport = committedPages ?? pages
+      if (!pdfDoc && !pagesToExport.some(p => p.isBlank)) return
+      setIsExporting(true)
       try {
         const { jsPDF } = await import('jspdf')
         const exportScale = 2
 
         // Determine page dimensions from the first non-blank page or use A4 defaults
-        const firstRealPage = pages.find(p => !p.isBlank && p.pdfPageNumber)
+        const firstRealPage = pagesToExport.find(p => !p.isBlank && p.pdfPageNumber)
         let defaultW = 595 * exportScale
         let defaultH = 842 * exportScale
         if (firstRealPage && pdfDoc) {
@@ -2909,9 +3398,15 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           format: [firstPageW, firstPageH],
         })
 
-        for (let i = 0; i < pages.length; i++) {
-          const pageData = pages[i]
-          const pageAnnot = getPageAnnotations(i)
+        for (let i = 0; i < pagesToExport.length; i++) {
+          const pageData = pagesToExport[i]
+          const pageAnnot = pagesToExport.find(p => p.pageNumber === i) ?? {
+            pageNumber: i,
+            strokes: [],
+            textAnnotations: [],
+            shapes: [],
+            stickyNotes: [],
+          }
 
           let canvasW = defaultW
           let canvasH = defaultH
@@ -2954,13 +3449,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           }
           // Render text annotations
           for (const ta of pageAnnot.textAnnotations) {
-            tempCtx.save()
-            tempCtx.font = `${ta.italic ? 'italic ' : ''}${ta.bold ? 'bold ' : ''}${ta.fontSize * exportScale}px ${ta.fontFamily ?? 'sans-serif'}`
-            tempCtx.fillStyle = ta.color
-            wrapTextAnnotationLines(ta, ta.width).forEach((line, li) => {
-              tempCtx.fillText(line, textLineDrawX(tempCtx, ta, line, exportScale), (ta.y + ta.fontSize + li * ta.fontSize * TEXT_LINE_HEIGHT) * exportScale)
-            })
-            tempCtx.restore()
+            drawTextAnnotation(tempCtx, ta, exportScale)
           }
           // Render sticky notes (non-collapsed)
           for (const sn of (pageAnnot.stickyNotes ?? [])) {
@@ -3030,10 +3519,21 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         }
 
         pdf.save('annotated.pdf')
+        toast.push({
+          title: 'PDF exported',
+          description: 'Saved your annotated copy as annotated.pdf.',
+        })
       } catch (err) {
         console.error('PDF export failed:', err)
+        toast.push({
+          title: 'Export failed',
+          description: err instanceof Error ? err.message : 'The annotated PDF could not be generated.',
+          variant: 'error',
+        })
+      } finally {
+        setIsExporting(false)
       }
-    }, [pdfDoc, pages, getPageAnnotations, naturalWidth, naturalHeight, viewRotation])
+    }, [isExporting, pdfDoc, pages, editingText, commitText, naturalWidth, naturalHeight, viewRotation, toast])
 
     // ────────────────────────────────────────────────────────
     // Tool buttons
@@ -3085,12 +3585,19 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     )
 
     const handleToolSelect = (next: PdfTool) => {
+      // Leaving the Text tool (or switching tools while editing) finishes the
+      // current text edit first so typed content is never left floating outside
+      // of history/persistence.
+      if (editingText) commitText()
       if (next !== tool) haptic(next === 'eraser' ? 12 : 6)
       setTool(next)
+      if (next !== 'select') {
+        setSelectedId(null)
+        setResizeHandle(null)
+        setDragOffset(null)
+      }
       // The text-selection tool implies the text layer is enabled
       if (next === 'textselect') setShowTextLayer(true)
-      // Leaving the text-selection tool restores drawing input on the canvas
-      if (next !== 'textselect' && showTextLayer) setSelectedId(null)
     }
 
     /** Contextual toggles that only make sense for the active tool. */
@@ -3140,9 +3647,9 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     /**
      * Compact square button used by the text/shape formatting bars.
      *
-     * Every one of these uses `onPointerDown` + `preventDefault()`: a finger tap
-     * would otherwise move focus out of the textarea and end the edit session
-     * before the click was ever registered.
+     * Actions run on `onClick` so pointer, keyboard and assistive activation all
+     * work; `onPointerDown` only prevents the button from stealing focus (which
+     * would otherwise drop the caret while editing).
      */
     const formatButtonClass = (active: boolean) =>
       `flex shrink-0 items-center justify-center rounded-lg transition-colors touch-manipulation focus-ring ${
@@ -3153,223 +3660,310 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           : 'text-muted hover:bg-surface-hover hover:text-foreground'
       }`
 
-    /** `onPointerDown` handler that keeps focus (and the edit session) in place. */
+    /** Press handlers that keep textarea focus and remain keyboard-accessible. */
+    const press = (action: () => void) => ({
+      onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => {
+        e.preventDefault()
+        e.stopPropagation()
+      },
+      onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.stopPropagation()
+        action()
+      },
+    })
+
+    /** Pointer-down handler for shapes/sticky bars (action fires immediately). */
     const tap = (action: () => void) => (e: ReactPointerEvent<HTMLButtonElement>) => {
       e.preventDefault()
       e.stopPropagation()
       action()
     }
 
-    const fontFamilyOptions: Array<{ value: string; label: string }> = [
-      { value: 'sans-serif', label: 'Sans' },
-      { value: 'serif', label: 'Serif' },
-      { value: 'monospace', label: 'Mono' },
-    ]
+    const formatSelectClass = `shrink-0 rounded-lg border border-border bg-surface text-foreground outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-[color:var(--accent-light)] ${
+      touchUI ? 'h-10 px-2 text-sm' : 'h-7 px-1.5 text-[11px]'
+    }`
 
-    /** Fully-featured formatting controls for the text box being edited. */
-    const editingTextControls = editingText ? (
+    /** Extra focus when the textarea is mounted behind a touch/native dropdown. */
+    const focusTextArea = () => {
+      window.requestAnimationFrame(() => textAreaRef.current?.focus())
+    }
+
+    /** - / preset picker / + size cluster shared by editing and selected bars. */
+    const fontSizeControls = (
+      value: number,
+      onPick: (size: number) => void,
+      onStep: (delta: number) => void,
+    ) => (
       <>
         <button
           type="button"
-          onPointerDown={tap(() => updateEditingText({ bold: !editingText.bold }))}
-          title="Bold (Ctrl/Cmd+B)"
-          aria-label="Bold"
-          className={formatButtonClass(!!editingText.bold)}
+          {...press(() => onStep(-2))}
+          title="Decrease font size"
+          aria-label="Decrease font size"
+          className={`${formatButtonClass(false)} ${touchUI ? 'text-xl' : 'px-1.5 text-sm'}`}
+        >−</button>
+        <select
+          aria-label="Font size"
+          title="Font size"
+          value={String(value)}
+          onChange={e => {
+            onPick(clampTextFontSize(Number(e.target.value), value))
+          }}
+          onPointerDown={e => e.stopPropagation()}
+          className={formatSelectClass}
         >
-          <Bold size={touchUI ? 18 : 13} />
-        </button>
+          {getTextFontSizeOptions(value).map(size => (
+            <option key={size} value={size}>{size}px</option>
+          ))}
+        </select>
         <button
           type="button"
-          onPointerDown={tap(() => updateEditingText({ italic: !editingText.italic }))}
-          title="Italic (Ctrl/Cmd+I)"
-          aria-label="Italic"
-          className={formatButtonClass(!!editingText.italic)}
+          {...press(() => onStep(2))}
+          title="Increase font size"
+          aria-label="Increase font size"
+          className={`${formatButtonClass(false)} ${touchUI ? 'text-xl' : 'px-1.5 text-sm'}`}
+        >+</button>
+      </>
+    )
+
+    const fontFamilyControl = (
+      value: string | undefined,
+      onPick: (family: string) => void,
+    ) => {
+      const current = value ?? 'sans-serif'
+      return (
+        <select
+          aria-label="Font family"
+          title="Font family"
+          value={current}
+          onChange={e => onPick(e.target.value)}
+          onPointerDown={e => e.stopPropagation()}
+          className={formatSelectClass}
         >
-          <Italic size={touchUI ? 18 : 13} />
-        </button>
-        {divider}
+          {getTextFontFamilyOptions(current).map(option => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      )
+    }
+
+    const textColorControls = (currentColor: string, onPick: (color: string) => void) => (
+      <>
+        {COLORS.map(c => {
+          const active = currentColor.toLowerCase() === c.toLowerCase()
+          const name = COLOR_NAMES[c] ?? c
+          return (
+            <button
+              key={c}
+              type="button"
+              {...press(() => onPick(c))}
+              title={`Text colour: ${name}`}
+              aria-label={`Text colour: ${name}`}
+              aria-pressed={active}
+              className={`shrink-0 rounded-full border-2 transition-transform touch-manipulation ${
+                touchUI ? 'h-8 w-8' : 'h-4 w-4'
+              } ${active ? 'scale-110 border-foreground' : 'border-border hover:scale-105'}`}
+              style={{ backgroundColor: c }}
+            />
+          )
+        })}
+        <label
+          title="Custom colour"
+          className={`relative shrink-0 cursor-pointer overflow-hidden rounded-full border-2 border-border transition-transform hover:scale-105 touch-manipulation ${
+            touchUI ? 'h-8 w-8' : 'h-4 w-4'
+          }`}
+          style={{
+            background:
+              'conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #3b82f6, #8b5cf6, #ec4899, #ef4444)',
+          }}
+        >
+          <input
+            type="color"
+            value={toColorInputValue(currentColor)}
+            aria-label="Custom text colour"
+            onChange={e => onPick(e.target.value)}
+            onPointerDown={e => e.stopPropagation()}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
+        </label>
+      </>
+    )
+
+    const boldItalicControls = (
+      bold: boolean | undefined,
+      italic: boolean | undefined,
+      underline: boolean | undefined,
+      strikethrough: boolean | undefined,
+      handlers: {
+        onBold: () => void
+        onItalic: () => void
+        onUnderline: () => void
+        onStrikethrough: () => void
+      },
+    ) => {
+      const iconSize = touchUI ? 18 : 13
+      return (
+        <>
+          <button type="button" {...press(handlers.onBold)} title="Bold (Ctrl/Cmd+B)" aria-label="Bold" aria-pressed={!!bold} className={formatButtonClass(!!bold)}>
+            <Bold size={iconSize} />
+          </button>
+          <button type="button" {...press(handlers.onItalic)} title="Italic (Ctrl/Cmd+I)" aria-label="Italic" aria-pressed={!!italic} className={formatButtonClass(!!italic)}>
+            <Italic size={iconSize} />
+          </button>
+          <button type="button" {...press(handlers.onUnderline)} title="Underline (Ctrl/Cmd+U)" aria-label="Underline" aria-pressed={!!underline} className={formatButtonClass(!!underline)}>
+            <Underline size={iconSize} />
+          </button>
+          <button type="button" {...press(handlers.onStrikethrough)} title="Strikethrough" aria-label="Strikethrough" aria-pressed={!!strikethrough} className={formatButtonClass(!!strikethrough)}>
+            <Strikethrough size={iconSize} />
+          </button>
+        </>
+      )
+    }
+
+    const alignControls = (
+      current: 'left' | 'center' | 'right' | undefined,
+      onPick: (align: 'left' | 'center' | 'right') => void,
+    ) => (
+      <>
         {(['left', 'center', 'right'] as const).map(align => {
           const Icon = align === 'left' ? AlignLeft : align === 'center' ? AlignCenter : AlignRight
+          const active = (current ?? 'left') === align
           return (
             <button
               key={align}
               type="button"
-              onPointerDown={tap(() => updateEditingText({ textAlign: align }))}
+              {...press(() => onPick(align))}
               title={`Align ${align}`}
               aria-label={`Align ${align}`}
-              className={formatButtonClass((editingText.textAlign ?? 'left') === align)}
+              aria-pressed={active}
+              className={formatButtonClass(active)}
             >
               <Icon size={touchUI ? 18 : 13} />
             </button>
           )
         })}
-        {divider}
-        <button
-          type="button"
-          onPointerDown={tap(() => adjustEditingFontSize(-2))}
-          title="Decrease font size"
-          aria-label="Decrease font size"
-          className={`${formatButtonClass(false)} ${touchUI ? 'text-xl' : 'px-1.5 text-sm'}`}
-        >−</button>
-        <span className={`shrink-0 text-center text-muted ${touchUI ? 'min-w-[3rem] text-sm' : 'min-w-[2.5rem] text-[11px]'}`}>
-          {editingText.fontSize}px
-        </span>
-        <button
-          type="button"
-          onPointerDown={tap(() => adjustEditingFontSize(2))}
-          title="Increase font size"
-          aria-label="Increase font size"
-          className={`${formatButtonClass(false)} ${touchUI ? 'text-xl' : 'px-1.5 text-sm'}`}
-        >+</button>
-        {divider}
-        {COLORS.map(c => (
-          <button
-            key={c}
-            type="button"
-            title={`Text colour: ${c}`}
-            aria-label={`Text colour ${c}`}
-            onPointerDown={tap(() => updateEditingText({ color: c }))}
-            className={`shrink-0 rounded-full border-2 transition-transform touch-manipulation ${
-              touchUI ? 'h-8 w-8' : 'h-4 w-4'
-            } ${editingText.color === c ? 'scale-110 border-foreground' : 'border-transparent'}`}
-            style={{ backgroundColor: c }}
-          />
-        ))}
-        {divider}
-        {fontFamilyOptions.map(f => (
-          <button
-            key={f.value}
-            type="button"
-            onPointerDown={tap(() => updateEditingText({ fontFamily: f.value }))}
-            title={`Font: ${f.label}`}
-            className={`${formatButtonClass((editingText.fontFamily ?? 'sans-serif') === f.value)} ${
-              touchUI ? 'px-3 text-sm' : 'px-1.5 text-[11px]'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-        {divider}
-        <button
-          type="button"
-          onPointerDown={tap(() => deleteTextAnnotation(editingText.id))}
-          title="Delete text box"
-          aria-label="Delete text box"
-          className={`${formatButtonClass(false)} shrink-0 text-danger hover:bg-[var(--danger-light)]`}
-        >
-          <Trash2 size={touchUI ? 18 : 13} />
-        </button>
-        {/* Explicit commit — on touch there is no reliable blur to fall back on */}
-        <button
-          type="button"
-          onPointerDown={tap(() => commitText())}
-          title="Done (Esc)"
-          aria-label="Done editing text"
-          className={`flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] font-medium text-[var(--accent-foreground)] shadow-glow-sm transition-all hover:brightness-110 touch-manipulation ${
-            touchUI ? 'h-10 px-4 text-sm' : 'h-7 px-2.5 text-xs'
-          }`}
-        >
-          <Check size={touchUI ? 18 : 13} />
-          Done
-        </button>
       </>
+    )
+
+    /** Full text formatting controls used while editing a text box. */
+    const editingTextControls = editingText ? (() => {
+      const t = editingText
+      const iconSize = touchUI ? 18 : 13
+      return (
+        <>
+          {boldItalicControls(t.bold, t.italic, t.underline, t.strikethrough, {
+            onBold: () => updateEditingText({ bold: !t.bold }),
+            onItalic: () => updateEditingText({ italic: !t.italic }),
+            onUnderline: () => updateEditingText({ underline: !t.underline }),
+            onStrikethrough: () => updateEditingText({ strikethrough: !t.strikethrough }),
+          })}
+          {divider}
+          {alignControls(t.textAlign, align => updateEditingText({ textAlign: align }))}
+          {divider}
+          {fontSizeControls(
+            t.fontSize,
+            size => {
+              updateEditingText({ fontSize: size })
+              focusTextArea()
+            },
+            adjustEditingFontSize,
+          )}
+          {divider}
+          {fontFamilyControl(t.fontFamily, family => {
+            updateEditingText({ fontFamily: family })
+            focusTextArea()
+          })}
+          {divider}
+          {textColorControls(t.color, c => {
+            updateEditingText({ color: c })
+            setColor(c)
+            focusTextArea()
+          })}
+          {divider}
+          <button
+            type="button"
+            {...press(() => deleteTextAnnotation(t.id))}
+            title="Delete text box"
+            aria-label="Delete text box"
+            className={`${formatButtonClass(false)} shrink-0 text-danger hover:bg-[var(--danger-light)]`}
+          >
+            <Trash2 size={iconSize} />
+          </button>
+        </>
+      )
+    })() : null
+
+    /** Pinned Done action for the text editing bar / touch dock. */
+    const editingDoneButton = editingText ? (
+      <button
+        type="button"
+        {...press(() => commitText())}
+        title="Done (Esc)"
+        aria-label="Done editing text"
+        className={`flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent)] font-medium text-[var(--accent-foreground)] shadow-glow-sm transition-all hover:brightness-110 touch-manipulation ${
+          touchUI ? 'h-10 px-4 text-sm' : 'h-7 px-2.5 text-xs'
+        }`}
+      >
+        <Check size={touchUI ? 18 : 13} />
+        Done
+      </button>
     ) : null
 
     /** Formatting controls for the text annotation selected with the Select tool. */
-    const selectedTextControls = (ta: TextAnnotation) => (
-      <>
-        <button
-          type="button"
-          onPointerDown={tap(() => startEditingText(ta))}
-          title="Edit text"
-          aria-label="Edit text"
-          className={formatButtonClass(false)}
-        >
-          <Pencil size={touchUI ? 18 : 13} />
-        </button>
-        {divider}
-        <button
-          type="button"
-          onPointerDown={tap(() => toggleTextBold(ta.id))}
-          title="Bold"
-          aria-label="Bold"
-          className={formatButtonClass(!!ta.bold)}
-        >
-          <Bold size={touchUI ? 18 : 13} />
-        </button>
-        <button
-          type="button"
-          onPointerDown={tap(() => toggleTextItalic(ta.id))}
-          title="Italic"
-          aria-label="Italic"
-          className={formatButtonClass(!!ta.italic)}
-        >
-          <Italic size={touchUI ? 18 : 13} />
-        </button>
-        {divider}
-        {(['left', 'center', 'right'] as const).map(align => {
-          const Icon = align === 'left' ? AlignLeft : align === 'center' ? AlignCenter : AlignRight
-          return (
-            <button
-              key={align}
-              type="button"
-              onPointerDown={tap(() => changeTextAlign(ta.id, align))}
-              title={`Align ${align}`}
-              aria-label={`Align ${align}`}
-              className={formatButtonClass((ta.textAlign ?? 'left') === align)}
-            >
-              <Icon size={touchUI ? 18 : 13} />
-            </button>
-          )
-        })}
-        {divider}
-        <button
-          type="button"
-          onPointerDown={tap(() => changeTextFontSize(ta.id, -2))}
-          title="Decrease font size"
-          aria-label="Decrease font size"
-          className={`${formatButtonClass(false)} ${touchUI ? 'text-xl' : 'px-1.5 text-sm'}`}
-        >−</button>
-        <span className={`shrink-0 text-center text-muted ${touchUI ? 'min-w-[3rem] text-sm' : 'min-w-[2.5rem] text-[11px]'}`}>
-          {ta.fontSize}px
-        </span>
-        <button
-          type="button"
-          onPointerDown={tap(() => changeTextFontSize(ta.id, 2))}
-          title="Increase font size"
-          aria-label="Increase font size"
-          className={`${formatButtonClass(false)} ${touchUI ? 'text-xl' : 'px-1.5 text-sm'}`}
-        >+</button>
-        {divider}
-        {COLORS.map(c => (
+    const selectedTextControls = (ta: TextAnnotation) => {
+      const iconSize = touchUI ? 18 : 13
+      return (
+        <>
           <button
-            key={c}
             type="button"
-            title={`Text colour: ${c}`}
-            aria-label={`Text colour ${c}`}
-            onPointerDown={tap(() => changeTextColor(ta.id, c))}
-            className={`shrink-0 rounded-full border-2 transition-transform touch-manipulation ${
-              touchUI ? 'h-8 w-8' : 'h-4 w-4'
-            } ${ta.color === c ? 'scale-110 border-foreground' : 'border-transparent'}`}
-            style={{ backgroundColor: c }}
-          />
-        ))}
-        {divider}
-        {fontFamilyOptions.map(f => (
-          <button
-            key={f.value}
-            type="button"
-            onPointerDown={tap(() => changeTextFontFamily(ta.id, f.value))}
-            title={`Font: ${f.label}`}
-            className={`${formatButtonClass((ta.fontFamily ?? 'sans-serif') === f.value)} ${
-              touchUI ? 'px-3 text-sm' : 'px-1.5 text-[11px]'
-            }`}
+            {...press(() => startEditingText(ta))}
+            title="Edit text (Enter)"
+            aria-label="Edit text"
+            className={formatButtonClass(false)}
           >
-            {f.label}
+            <Pencil size={iconSize} />
           </button>
-        ))}
-      </>
-    )
+          <button
+            type="button"
+            {...press(() => duplicateText(ta.id))}
+            title="Duplicate text box (Ctrl/Cmd+D)"
+            aria-label="Duplicate text box"
+            className={formatButtonClass(false)}
+          >
+            <CopyPlus size={iconSize} />
+          </button>
+          {divider}
+          {boldItalicControls(ta.bold, ta.italic, ta.underline, ta.strikethrough, {
+            onBold: () => toggleTextBold(ta.id),
+            onItalic: () => toggleTextItalic(ta.id),
+            onUnderline: () => toggleTextUnderline(ta.id),
+            onStrikethrough: () => toggleTextStrikethrough(ta.id),
+          })}
+          {divider}
+          {alignControls(ta.textAlign, align => changeTextAlign(ta.id, align))}
+          {divider}
+          {fontSizeControls(
+            ta.fontSize,
+            size => setTextFontSize(ta.id, size),
+            delta => changeTextFontSize(ta.id, delta),
+          )}
+          {divider}
+          {fontFamilyControl(ta.fontFamily, family => changeTextFontFamily(ta.id, family))}
+          {divider}
+          {textColorControls(ta.color, c => changeTextColor(ta.id, c))}
+          {divider}
+          <button
+            type="button"
+            {...press(() => deleteTextAnnotation(ta.id))}
+            title="Delete text box"
+            aria-label="Delete text box"
+            className={`${formatButtonClass(false)} shrink-0 text-danger hover:bg-[var(--danger-light)]`}
+          >
+            <Trash2 size={iconSize} />
+          </button>
+        </>
+      )
+    }
 
     /** Formatting controls for the shape selected with the Select tool. */
     const selectedShapeControls = (shape: ShapeAnnotation) => (
@@ -3442,7 +4036,18 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         </div>
       )
 
-      if (editingText) return row(editingTextControls)
+      if (editingText) {
+        return (
+          <div className="flex h-full items-center">
+            <div className="toolbar-scroll scrollbar-hide flex h-full min-w-0 flex-1 items-center gap-1.5 px-2.5">
+              {editingTextControls}
+            </div>
+            <div className="flex shrink-0 items-center gap-1 border-l border-border pl-2 pr-2.5">
+              {editingDoneButton}
+            </div>
+          </div>
+        )
+      }
 
       if (tool === 'select' && selectedId) {
         const pageAnnot = getPageAnnotations(currentPage)
@@ -3467,6 +4072,29 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
           {(tool === 'rectangle' || tool === 'circle' || tool === 'arrow') && (
             <div className="flex shrink-0 items-center gap-1">{toolOptions}</div>
           )}
+          <div className="mx-1 h-6 w-px shrink-0 bg-border" aria-hidden />
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              title="Undo"
+              aria-label="Undo"
+              onClick={undo}
+              disabled={historyIdx <= 0}
+              className={iconButtonClass(false) + ' disabled:opacity-30'}
+            >
+              <Undo2 size={toolIconSize} />
+            </button>
+            <button
+              type="button"
+              title="Redo"
+              aria-label="Redo"
+              onClick={redo}
+              disabled={historyIdx >= history.length - 1}
+              className={iconButtonClass(false) + ' disabled:opacity-30'}
+            >
+              <Redo2 size={toolIconSize} />
+            </button>
+          </div>
           <div className="mx-1 h-6 w-px shrink-0 bg-border" aria-hidden />
           <button
             type="button"
@@ -3588,7 +4216,13 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             id: ta.id,
             kind: 'text' as const,
             label: (ta.text || 'Empty text box').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Empty text box',
-            meta: ta.fontSize + 'px',
+            meta: [
+              ta.fontSize + 'px',
+              ta.bold ? 'Bold' : null,
+              ta.italic ? 'Italic' : null,
+              ta.underline ? 'Underline' : null,
+              ta.strikethrough ? 'Strikethrough' : null,
+            ].filter(Boolean).join(' · '),
             icon: Type,
           })),
           ...pg.shapes.map(shape => ({
@@ -3624,13 +4258,22 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
 
     /** Jump to an annotation from the panel and select it. */
     const jumpToAnnotation = (pageNumber: number, item: AnnotationListItem) => {
+      // Finish an active text edit before the panel selects something else.
+      if (editingText) commitText()
       if (pageNumber !== currentPage) goToPage(pageNumber)
       if (item.kind !== 'stroke') setTool('select')
       setSelectedId(item.id)
+      // On compact/touch layouts the side panel is a drawer covering the page;
+      // get out of the way so the selected annotation is visible.
+      if (isCompact) setShowThumbnails(false)
     }
 
     /** Delete one annotation from any page (used by the panel and the status bar). */
     const deleteAnnotationOnPage = (pageNumber: number, kind: AnnotationListKind, id: string) => {
+      if (editingText?.id === id) {
+        finishingEditRef.current = true
+        setEditingText(null)
+      }
       const newPages = updatePageAnnotations(pageNumber, page => {
         switch (kind) {
           case 'text':
@@ -3672,9 +4315,9 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     }
 
     const toolHints: Partial<Record<PdfTool, string>> = {
-      select: 'Select an annotation to edit it · drag to move · Delete to remove',
+      select: 'Drag to move · drag a text handle to resize · arrows nudge · double-click or Enter to edit · Delete removes',
       pan: 'Drag to pan the page · two fingers to pan & pinch',
-      text: 'Click the page to place a text box',
+      text: 'Click to add text · click an existing text box to edit · Esc finishes editing',
       sticky: 'Click the page to drop a sticky note',
       textselect: 'Drag across PDF text to select and copy it',
     }
@@ -3682,21 +4325,21 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     /** Second toolbar row: only the contextual extras the popovers don't cover. */
     const propertyBar = (() => {
       const selection = selectedAnnotation
+      // Compact layouts put text controls in the touch dock instead; avoid a
+      // second, duplicate control row at the top on tablets/small windows.
+      if (isCompact && (editingText || selection?.kind === 'text')) return null
+      const compactHintRow = touchUI ? 'min-h-[52px]' : 'min-h-[40px]'
 
       if (editingText) {
         return (
-          <div className="flex flex-wrap items-center gap-2 border-t border-border bg-[var(--surface-sunken)] px-3 py-1.5">
-            <span className={metaLabel + ' shrink-0'}>Text box</span>
-            <span className="text-xs text-muted">Editing — Esc to finish</span>
-            <span className="flex-1" />
-            <button
-              type="button"
-              onPointerDown={tap(() => commitText())}
-              className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 text-xs font-medium text-[var(--accent-foreground)] transition-all hover:brightness-110"
-            >
-              <Check size={13} />
-              Done
-            </button>
+          <div className={`flex items-center gap-2 border-t border-border bg-[var(--surface-sunken)] px-3 py-1.5 ${compactHintRow}`}>
+            <span className={metaLabel + ' hidden shrink-0 xl:inline'}>Text box</span>
+            <div className="toolbar-scroll scrollbar-hide flex min-w-0 flex-1 items-center gap-1">
+              {editingTextControls}
+            </div>
+            <div className="flex shrink-0 items-center gap-1 border-l border-border pl-2">
+              {editingDoneButton}
+            </div>
           </div>
         )
       }
@@ -3704,27 +4347,8 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
       if (selection?.kind === 'text') {
         const ta = selection.text
         return (
-          <div className="toolbar-scroll scrollbar-hide flex items-center gap-1 border-t border-border bg-[var(--surface-sunken)] px-3 py-1.5">
-            <button type="button" title="Edit text" aria-label="Edit text" onPointerDown={tap(() => startEditingText(ta))} className={formatButtonClass(false)}>
-              <Pencil size={14} />
-            </button>
-            {divider}
-            {(['left', 'center', 'right'] as const).map(align => {
-              const Icon = align === 'left' ? AlignLeft : align === 'center' ? AlignCenter : AlignRight
-              return (
-                <button key={align} type="button" title={'Align ' + align} aria-label={'Align ' + align} onPointerDown={tap(() => changeTextAlign(ta.id, align))} className={formatButtonClass((ta.textAlign ?? 'left') === align)}>
-                  <Icon size={14} />
-                </button>
-              )
-            })}
-            {divider}
-            <button type="button" title="Decrease font size" aria-label="Decrease font size" onPointerDown={tap(() => changeTextFontSize(ta.id, -2))} className={formatButtonClass(false) + ' text-base'}>−</button>
-            <span className="w-10 shrink-0 text-center text-xs tabular-nums text-foreground">{ta.fontSize}px</span>
-            <button type="button" title="Increase font size" aria-label="Increase font size" onPointerDown={tap(() => changeTextFontSize(ta.id, 2))} className={formatButtonClass(false) + ' text-base'}>+</button>
-            {divider}
-            <button type="button" title="Delete text box" aria-label="Delete text box" onPointerDown={tap(() => deleteTextAnnotation(ta.id))} className={formatButtonClass(false) + ' text-danger hover:bg-[var(--danger-light)]'}>
-              <Trash2 size={14} />
-            </button>
+          <div className={`toolbar-scroll scrollbar-hide flex items-center gap-1 border-t border-border bg-[var(--surface-sunken)] px-3 py-1.5 ${compactHintRow}`}>
+            {selectedTextControls(ta)}
           </div>
         )
       }
@@ -3818,6 +4442,23 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
 
       // Pen / highlighter / eraser / text / select / pan: the popovers and the
       // status bar carry everything, so the contextual row stays out of the way.
+      if (!isCompact && (tool === 'text' || tool === 'select')) {
+        // Keep a stable-height row for the two tools that can select/edit text.
+        // Besides discoverability, this prevents the page from jumping when a
+        // text box is selected — critical for reliable double-click-to-edit.
+        const hint = tool === 'text'
+          ? 'Click the page to place a text box · click an existing box to edit · Esc finishes editing'
+          : 'Click an annotation to format it · drag to move · drag a text handle to resize · arrows nudge text'
+        return (
+          <div className={`flex items-center gap-2 border-t border-border bg-[var(--surface-sunken)] px-3 py-1.5 ${compactHintRow}`}>
+            <span className={metaLabel + ' shrink-0'}>{tool === 'text' ? 'Text' : 'Select'}</span>
+            <span className="truncate text-xs text-muted">{hint}</span>
+          </div>
+        )
+      }
+
+      // Pen / highlighter / eraser / pan: the popovers and the status bar carry
+      // everything, so the contextual row stays out of the way.
       return null
     })()
 
@@ -3953,7 +4594,15 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
     // RENDER: Main editor
     // ────────────────────────────────────────────────────────
     return (
-      <div ref={containerRef} className="relative flex h-full min-h-0 flex-col bg-transparent text-foreground" tabIndex={-1}>
+      // onBlur only commits an active text edit when focus leaves the editor;
+      // all interactive content inside remains native/accessible.
+      // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+      <div
+        ref={containerRef}
+        className="relative flex h-full min-h-0 flex-col bg-transparent text-foreground"
+        tabIndex={-1}
+        onBlur={handleEditorBlur}
+      >
         {/* ── Single glass top bar ─────────────────────────────── */}
         <div className="shrink-0 border-b border-border bg-[var(--glass-bg)] backdrop-blur-2xl">
           <div className="toolbar-scroll scrollbar-hide flex items-center gap-0.5 px-2 py-1.5 sm:gap-1">
@@ -3988,14 +4637,26 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
                       <button
                         key={c}
                         type="button"
-                        title={c}
-                        aria-label={'Colour ' + c}
+                        title={COLOR_NAMES[c] ?? c}
+                        aria-label={'Colour: ' + (COLOR_NAMES[c] ?? c)}
                         onClick={() => { setColor(c); setOpenPopover(null) }}
-                        className={['h-7 w-7 rounded-full border-2 transition-transform hover:scale-110', color === c ? 'scale-110 border-foreground' : 'border-transparent'].join(' ')}
+                        className={['h-7 w-7 rounded-full border-2 transition-transform hover:scale-110', color === c ? 'scale-110 border-foreground' : 'border-border'].join(' ')}
                         style={{ backgroundColor: c }}
                       />
                     ))}
                   </div>
+                  <label className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-border px-2 py-1.5 text-[11px] text-muted">
+                    <span>Custom…</span>
+                    <span className="relative h-5 w-9 overflow-hidden rounded-md border border-border" style={{ background: 'conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #3b82f6, #8b5cf6, #ec4899, #ef4444)' }}>
+                      <input
+                        type="color"
+                        value={toColorInputValue(color)}
+                        aria-label="Custom colour"
+                        onChange={e => { setColor(e.target.value); setOpenPopover(null) }}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      />
+                    </span>
+                  </label>
                 </div>,
                 document.body,
               )}
@@ -4053,10 +4714,10 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             <div className="hidden sm:block">{barDivider}</div>
 
             {/* Undo / redo */}
-            <button type="button" title="Undo (Ctrl+Z)" aria-label="Undo" onClick={undo} disabled={historyIdx <= 0} className={barIconButtonClass(false) + ' hidden disabled:opacity-30 sm:flex'}>
+            <button type="button" title={editingText ? 'Finish editing text to undo' : 'Undo (Ctrl+Z)'} aria-label="Undo" onClick={undo} disabled={historyIdx <= 0 || !!editingText} className={barIconButtonClass(false) + ' hidden disabled:opacity-30 sm:flex'}>
               <Undo2 size={16} />
             </button>
-            <button type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" onClick={redo} disabled={historyIdx >= history.length - 1} className={barIconButtonClass(false) + ' hidden disabled:opacity-30 sm:flex'}>
+            <button type="button" title={editingText ? 'Finish editing text to redo' : 'Redo (Ctrl+Shift+Z)'} aria-label="Redo" onClick={redo} disabled={historyIdx >= history.length - 1 || !!editingText} className={barIconButtonClass(false) + ' hidden disabled:opacity-30 sm:flex'}>
               <Redo2 size={16} />
             </button>
 
@@ -4174,7 +4835,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             <div className="hidden sm:block">{barDivider}</div>
 
             {/* Search */}
-            <button type="button" title="Find in PDF (Ctrl+F)" aria-label="Find in PDF" aria-pressed={searchVisible} onClick={() => { setSearchVisible(v => { if (!v) setSearchQuery(''); return true }) }} className={barIconButtonClass(searchVisible)}>
+            <button type="button" title="Find in PDF (Ctrl+F)" aria-label="Find in PDF" aria-pressed={searchVisible} onClick={() => { if (editingText) commitText(); setSearchVisible(v => { if (!v) setSearchQuery(''); return true }) }} className={barIconButtonClass(searchVisible)}>
               <Search size={16} />
             </button>
 
@@ -4185,6 +4846,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
               aria-label="PDF text layer"
               aria-pressed={showTextLayer}
               onClick={() => {
+                if (editingText) commitText()
                 if (showTextLayer) {
                   setShowTextLayer(false)
                   setTool(t => (t === 'textselect' ? 'select' : t))
@@ -4199,6 +4861,8 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
                   setShowTextLayer(true)
                   setTool('textselect')
                   setSelectedId(null)
+                  setResizeHandle(null)
+                  setDragOffset(null)
                 }
               }}
               className={barIconButtonClass(showTextLayer) + ' hidden sm:flex'}
@@ -4213,6 +4877,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
               aria-label="Toggle page thumbnails"
               aria-pressed={showThumbnails && panelTab === 'pages'}
               onClick={() => {
+                if (editingText) commitText()
                 setPanelTab('pages')
                 setShowThumbnails(v => (panelTab === 'pages' ? !v : true))
               }}
@@ -4226,6 +4891,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
               aria-label="Toggle annotations panel"
               aria-pressed={showThumbnails && panelTab === 'annotations'}
               onClick={() => {
+                if (editingText) commitText()
                 setPanelTab('annotations')
                 setShowThumbnails(v => (panelTab === 'annotations' ? !v : true))
               }}
@@ -4235,9 +4901,9 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             </button>
 
             {/* Export */}
-            <button type="button" title="Export annotated PDF" onClick={handleExportPdf} className="glass-btn-primary ml-0.5 h-8 shrink-0 gap-1.5 px-3 text-xs">
-              <Download size={14} />
-              <span className="hidden sm:inline">Export</span>
+            <button type="button" title="Export annotated PDF" onClick={handleExportPdf} disabled={isExporting} className="glass-btn-primary ml-0.5 h-8 shrink-0 gap-1.5 px-3 text-xs disabled:opacity-60">
+              {isExporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              <span className="hidden sm:inline">{isExporting ? 'Exporting…' : 'Export'}</span>
             </button>
           </div>
 
@@ -4290,7 +4956,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
         {/* Canvas area + right side panel */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {/* Scrim for the touch drawer */}
-          {showThumbnails && touchUI && (
+          {showThumbnails && isCompact && (
             <button
               aria-label="Close panel"
               onClick={() => setShowThumbnails(false)}
@@ -4388,32 +5054,17 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
               />
               </div>{/* end rotation wrapper */}
 
-              {/* Floating formatting bars — desktop only. Touch devices get the
-                  same controls in the thumb-reachable bottom dock instead, so
-                  they can never end up off-screen or under the on-screen keyboard. */}
-              {!touchUI && tool === 'select' && selectedId && (() => {
-                const pageAnnot = getPageAnnotations(currentPage)
-                const ta = pageAnnot.textAnnotations.find(t => t.id === selectedId)
-                if (!ta) return null
-                const { vx, vy } = logicalToVisual(ta.x, ta.y)
-                return (
-                  <div
-                    className="floating-pop-in glass-strong absolute z-40 flex items-center gap-0.5 rounded-2xl px-1.5 py-1"
-                    style={{ left: Math.max(0, vx), top: Math.max(0, vy - 40) }}
-                  >
-                    {selectedTextControls(ta)}
-                  </div>
-                )
-              })()}
-
-              {!touchUI && tool === 'select' && selectedId && (() => {
+              {/* Floating shape bar — text controls live in the top property bar
+                  (desktop) or the bottom dock (compact/touch), so they never cover
+                  the text being edited or widen the scroll area. */}
+              {!isCompact && tool === 'select' && selectedId && (() => {
                 const pageAnnot = getPageAnnotations(currentPage)
                 const shape = pageAnnot.shapes.find(s => s.id === selectedId)
                 if (!shape) return null
                 const { vx, vy } = logicalToVisual(Math.min(shape.x1, shape.x2), Math.min(shape.y1, shape.y2))
                 return (
                   <div
-                    className="absolute z-40 flex items-center gap-0.5 rounded-lg border border-border floating-pop-in glass-strong absolute z-40 flex items-center gap-0.5 rounded-2xl px-1.5 py-1"
+                    className="floating-pop-in glass-strong absolute z-40 flex items-center gap-0.5 rounded-2xl px-1.5 py-1"
                     style={{ left: Math.max(0, vx), top: Math.max(0, vy - 40) }}
                   >
                     {selectedShapeControls(shape)}
@@ -4584,37 +5235,57 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
               {editingText && (() => {
                 const { vx, vy } = logicalToVisual(editingText.x, editingText.y)
                 const box = measureTextAnnotationBox(editingText)
-                // Keep the floating toolbar on-screen on desktop; touch devices use
-                // the bottom dock instead (see below).
-                const toolbarTop = vy - 34 >= 0 ? vy - 34 : vy + box.height * zoom + 6
+                const corner = logicalToVisual(
+                  editingText.x + box.width,
+                  editingText.y + box.height,
+                )
+                const outward = bottomRightOutward()
+                const gripSize = touchUI ? 40 : 20
+                const gripOffset = touchUI ? 8 : 3
+                const gripLeft = corner.vx + outward.dx * gripOffset - gripSize / 2
+                const gripTop = corner.vy + outward.dy * gripOffset - gripSize / 2
+                const textDecorations = [
+                  editingText.underline ? 'underline' : null,
+                  editingText.strikethrough ? 'line-through' : null,
+                ].filter(Boolean).join(' ') || 'none'
+                const startResize = (e: ReactPointerEvent<HTMLButtonElement>) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  const target = e.currentTarget
+                  try { target.setPointerCapture(e.pointerId) } catch { /* not capturable */ }
+                  const startX = e.clientX
+                  const startY = e.clientY
+                  const startWidth = editingText.width
+                  const onMove = (ev: PointerEvent) => {
+                    if (ev.pointerId !== e.pointerId) return
+                    ev.preventDefault()
+                    const { dx } = screenDeltaToLogical(ev.clientX - startX, ev.clientY - startY)
+                    setEditingText(prev =>
+                      prev
+                        ? resizeTextAnnotationWidth(prev, startWidth + dx, pageLogicalWidth)
+                        : prev
+                    )
+                  }
+                  const onUp = (ev: PointerEvent) => {
+                    if (ev.pointerId !== e.pointerId) return
+                    target.removeEventListener('pointermove', onMove)
+                    target.removeEventListener('pointerup', onUp)
+                    target.removeEventListener('pointercancel', onUp)
+                    try { target.releasePointerCapture(e.pointerId) } catch { /* already released */ }
+                    focusTextArea()
+                  }
+                  target.addEventListener('pointermove', onMove)
+                  target.addEventListener('pointerup', onUp)
+                  target.addEventListener('pointercancel', onUp)
+                }
                 return (
-                  <div
-                    ref={editingWrapperRef}
-                    style={{ display: 'contents' }}
-                    onBlur={e => {
-                      // Interacting with the editing toolbar must not end the edit session
-                      const next = e.relatedTarget as HTMLElement | null
-                      if (next && editingWrapperRef.current?.contains(next)) return
-                      // On touch the dock's buttons never take focus, so only an
-                      // intentional tap elsewhere should end the session.
-                      if (touchUI) return
-                      commitText()
-                    }}
-                  >
-                    {!touchUI && (
-                      <div
-                        className="absolute z-40 flex items-center gap-0.5 rounded-lg border border-border floating-pop-in glass-strong absolute z-40 flex items-center gap-0.5 rounded-2xl px-1.5 py-1"
-                        style={{ left: Math.max(0, vx), top: toolbarTop }}
-                      >
-                        {editingTextControls}
-                      </div>
-                    )}
+                  <React.Fragment>
                     <textarea
                       ref={textAreaRef}
-                      autoFocus
                       spellCheck={false}
                       placeholder="Type text…"
                       enterKeyHint="enter"
+                      aria-label="Text annotation"
                       className="absolute border-0 bg-transparent"
                       style={{
                         left: vx,
@@ -4636,12 +5307,14 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
                         lineHeight: TEXT_LINE_HEIGHT,
                         color: editingText.color,
                         textAlign: editingText.textAlign ?? 'left',
+                        textDecorationLine: textDecorations,
+                        textDecorationColor: editingText.color,
+                        textDecorationThickness: '0.06em',
+                        textUnderlineOffset: '0.14em',
                         whiteSpace: 'pre-wrap',
                         overflowWrap: 'break-word',
                         overflow: 'hidden',
-                        // The native grip is a ~7px hotspot — unusable with a finger.
-                        // Touch devices get an explicit resize grip below instead.
-                        resize: touchUI ? 'none' : 'horizontal',
+                        resize: 'none',
                         transform: `rotate(${viewRotation}deg)`,
                         transformOrigin: 'top left',
                         outline: '1.5px solid var(--accent)',
@@ -4655,71 +5328,50 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
                         )
                       }
                       onKeyDown={e => {
+                        const mod = e.metaKey || e.ctrlKey
+                        const key = e.key.toLowerCase()
                         if (e.key === 'Escape') {
-                          setEditingText(null)
-                        } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                          // Escape finishes editing (matching the Done tooltip and
+                          // property-bar hint) instead of silently discarding text.
+                          e.preventDefault()
+                          e.stopPropagation()
+                          commitText()
+                        } else if (e.key === 'Enter' && mod) {
                           e.preventDefault()
                           commitText()
-                        } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+                        } else if (mod && key === 'b') {
                           e.preventDefault()
                           updateEditingText({ bold: !editingText.bold })
-                        } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'i') {
+                        } else if (mod && key === 'i') {
                           e.preventDefault()
                           updateEditingText({ italic: !editingText.italic })
+                        } else if (mod && key === 'u') {
+                          e.preventDefault()
+                          updateEditingText({ underline: !editingText.underline })
                         }
                         // Plain Enter inserts a line break (multi-line text box)
                       }}
                     />
-                    {/* Touch-only resize grip — a real 40px target that resizes the
-                        box width without relying on the native textarea corner. */}
-                    {touchUI && (
-                      <div
-                        className="absolute z-40 flex items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] shadow-glass"
-                        style={{
-                          // Sits diagonally outside the bottom-right corner so it
-                          // never covers the text being typed.
-                          left: Math.min(
-                            vx + box.width * zoom + 6,
-                            Math.max(0, canvasWidth - 44),
-                          ),
-                          top: vy + box.height * zoom + 6,
-                          width: 40,
-                          height: 40,
-                          touchAction: 'none',
-                        }}
-                        title="Drag to resize the text box"
-                        onPointerDown={e => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          const target = e.currentTarget
-                          try { target.setPointerCapture(e.pointerId) } catch { /* not capturable */ }
-                          const startX = e.clientX
-                          const startWidth = editingText.width
-                          const onMove = (ev: PointerEvent) => {
-                            if (ev.pointerId !== e.pointerId) return
-                            ev.preventDefault()
-                            const { dx } = screenDeltaToLogical(ev.clientX - startX, 0)
-                            setEditingText(prev =>
-                              prev
-                                ? { ...prev, width: Math.max(TEXT_MIN_BOX_WIDTH, startWidth + dx) }
-                                : prev
-                            )
-                          }
-                          const onUp = (ev: PointerEvent) => {
-                            if (ev.pointerId !== e.pointerId) return
-                            target.removeEventListener('pointermove', onMove)
-                            target.removeEventListener('pointerup', onUp)
-                            target.removeEventListener('pointercancel', onUp)
-                          }
-                          target.addEventListener('pointermove', onMove)
-                          target.addEventListener('pointerup', onUp)
-                          target.addEventListener('pointercancel', onUp)
-                        }}
-                      >
-                        <GripHorizontal size={18} />
-                      </div>
-                    )}
-                  </div>
+                    {/* Custom resize grip for pointer + touch, positioned on the
+                        actual visual corner so it works on rotated pages too. */}
+                    <button
+                      type="button"
+                      aria-label="Drag to resize the text box"
+                      title="Drag to resize the text box"
+                      onPointerDown={startResize}
+                      className="focus-ring absolute z-40 flex cursor-nwse-resize touch-manipulation items-center justify-center rounded-full border border-white/70 bg-[var(--accent)] text-[var(--accent-foreground)] shadow-glass transition-transform hover:scale-105"
+                      style={{
+                        left: gripLeft,
+                        top: gripTop,
+                        width: gripSize,
+                        height: gripSize,
+                        touchAction: 'none',
+                        transform: `rotate(${viewRotation}deg)`,
+                      }}
+                    >
+                      <MoveDiagonal2 size={touchUI ? 18 : 11} />
+                    </button>
+                  </React.Fragment>
                 )
               })()}
 
@@ -4745,7 +5397,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             <aside
               className={[
                 'flex flex-col border-l border-border bg-[var(--glass-bg-strong)] backdrop-blur-2xl',
-                touchUI ? 'absolute inset-y-0 right-0 z-40 w-[84vw] max-w-[330px] shadow-glass-lg' : 'relative w-[300px] shrink-0',
+                isCompact ? 'absolute inset-y-0 right-0 z-40 w-[84vw] max-w-[330px] shadow-glass-lg' : 'relative w-[300px] shrink-0',
               ].join(' ')}
               aria-label="PDF side panel"
             >
@@ -5023,7 +5675,7 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             <span className="h-3 w-px shrink-0 bg-border" aria-hidden />
             <span className="shrink-0 tabular-nums">{Math.round(zoom * 100)}%</span>
             <span className="h-3 w-px shrink-0 bg-border" aria-hidden />
-            <span className="truncate" title={toolHints[tool]}>
+            <span className="truncate" title={toolHints[tool]} aria-live="polite">
               {toolLabel}
               {editingText ? ' · editing text' : selectedAnnotation ? ' · ' + selectedAnnotation.kind + ' selected' : ''}
             </span>
@@ -5052,9 +5704,9 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
             Puts the active controls within thumb reach while the page stays
             full-bleed. Its content follows the current mode: text editing →
             selection formatting → drawing tools. */}
-        {touchUI && (
+        {isCompact && (
           <div
-            className="relative shrink-0 border-t border-border bg-[var(--glass-bg-strong)] backdrop-blur-xl lg:hidden"
+            className="relative shrink-0 border-t border-border bg-[var(--glass-bg-strong)] backdrop-blur-xl"
             style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
           >
             {mobileStyleOpen && (
@@ -5086,14 +5738,27 @@ const PdfAnnotationEditor = forwardRef<PdfAnnotationEditorHandle, PdfAnnotationE
                       <button
                         key={c}
                         type="button"
-                        title={c}
-                        aria-label={'Colour ' + c}
+                        title={COLOR_NAMES[c] ?? c}
+                        aria-label={'Colour: ' + (COLOR_NAMES[c] ?? c)}
                         onClick={() => setColor(c)}
-                        className={['h-8 w-8 rounded-full border-2 transition-transform', color === c ? 'scale-110 border-foreground' : 'border-transparent'].join(' ')}
+                        className={['h-8 w-8 rounded-full border-2 transition-transform', color === c ? 'scale-110 border-foreground' : 'border-border'].join(' ')}
                         style={{ backgroundColor: c }}
                       />
                     ))}
                   </div>
+                  <label className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-border px-2.5 py-2 text-xs text-muted">
+                    <span>Custom colour</span>
+                    <span className="font-mono text-[10px] uppercase">{color}</span>
+                    <span className="relative h-6 w-10 overflow-hidden rounded-md border border-border" style={{ background: 'conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #3b82f6, #8b5cf6, #ec4899, #ef4444)' }}>
+                      <input
+                        type="color"
+                        value={toColorInputValue(color)}
+                        aria-label="Custom colour"
+                        onChange={e => setColor(e.target.value)}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      />
+                    </span>
+                  </label>
                   <label className="mt-3 flex items-center gap-2">
                     <span className={metaLabel + ' shrink-0'}>Size</span>
                     <input
