@@ -10,6 +10,9 @@
 @import './styles/utilities.css';
 @import './styles/animations.css';
 
+/* Phone/tablet corrections (must follow the utilities) */
+@import './styles/mobile.css';
+
 /* Cold-start splash (gated by the boot script in app/layout.tsx) */
 @import './styles/startup-splash.css';
 

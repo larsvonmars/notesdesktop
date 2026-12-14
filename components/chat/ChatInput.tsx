@@ -35,7 +35,7 @@ const MAX_HEIGHT = 200
 
 /** Shared sizing for the composer toolbar controls. */
 const toolbarButton =
-  'focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-medium text-muted transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground'
+  'composer-tool focus-ring inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-medium text-muted transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground'
 
 export default function ChatInput({
   value,
@@ -141,7 +141,7 @@ export default function ChatInput({
     // Drag & drop has no keyboard equivalent; the attach buttons cover that.
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
-      className={cn('relative', dragActive && 'rounded-2xl ring-2 ring-accent/40')}
+      className={cn('chat-composer relative', dragActive && 'rounded-2xl ring-2 ring-accent/40')}
       onDragOver={(event) => {
         event.preventDefault()
         setDragActive(true)
@@ -215,12 +215,12 @@ export default function ChatInput({
       {activeTool && (
         <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent-light px-2 py-0.5 text-[10.5px] font-medium text-accent">
-            <span aria-hidden="true">{activeTool.emoji}</span>
+            <activeTool.icon className="h-3 w-3" aria-hidden="true" />
             <span>{activeTool.label}</span>
             <button
               type="button"
               onClick={() => onForcedToolChange(null)}
-              className="focus-ring rounded-full p-0.5 transition-colors hover:text-danger"
+              className="focus-ring flex h-5 w-5 items-center justify-center rounded-full transition-colors hover:text-danger"
               aria-label="Clear selected tool"
               title="Clear selected tool"
             >
@@ -246,7 +246,7 @@ export default function ChatInput({
         }}
         rows={1}
         placeholder={agentMode ? 'Tell your agent what to do…' : 'Message MindViz…'}
-        className="block max-h-[200px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[13.5px] leading-relaxed text-foreground placeholder:text-muted focus:outline-none"
+        className="block max-h-[200px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-base leading-relaxed text-foreground placeholder:text-muted focus:outline-none sm:text-[13.5px]"
         aria-label="Chat message"
       />
 
@@ -295,13 +295,14 @@ export default function ChatInput({
                         setToolMenuOpen(false)
                       }}
                       className={cn(
-                        'flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors',
+                        'flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors',
                         forcedTool === entry.toolName ? 'bg-accent-light' : 'hover:bg-[var(--surface-hover)]'
                       )}
                     >
-                      <span className="text-sm leading-5" aria-hidden="true">
-                        {entry.emoji}
-                      </span>
+                      <entry.icon
+                        className="mt-0.5 h-4 w-4 shrink-0 text-muted"
+                        aria-hidden="true"
+                      />
                       <span className="min-w-0">
                         <span className="block text-[12px] font-medium text-foreground">{entry.label}</span>
                         <span className="block text-[10.5px] leading-snug text-muted">{entry.description}</span>
@@ -364,7 +365,7 @@ export default function ChatInput({
             <button
               type="button"
               onClick={onStop}
-              className="focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-danger-solid text-danger-solid-foreground transition-transform hover:brightness-95 active:scale-95"
+              className="composer-send focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-danger-solid text-danger-solid-foreground transition-transform hover:brightness-95 active:scale-95"
               aria-label="Stop generating"
               title="Stop generating"
             >
@@ -376,7 +377,7 @@ export default function ChatInput({
               onClick={onSubmit}
               disabled={!hasContent}
               className={cn(
-                'focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-foreground transition-transform',
+                'composer-send focus-ring flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-foreground transition-transform',
                 'hover:bg-accent-strong active:scale-95 disabled:cursor-not-allowed disabled:opacity-35'
               )}
               aria-label="Send message"

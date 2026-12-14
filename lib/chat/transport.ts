@@ -7,7 +7,7 @@
  * OpenAI-compatible payload and expose incremental text/reasoning deltas.
  */
 
-import { getWebAIEndpoint, getWebAuthHeader, isTauriRuntime } from '@/lib/ai'
+import { getWebAIEndpoint, getWebAuthHeader, shouldUseProxyTransport } from '@/lib/ai'
 import type {
   ChatFinishReason,
   ChatServerCall,
@@ -544,7 +544,7 @@ export async function requestChatCompletion(
   handlers: ChatCompletionHandlers = {},
   signal?: AbortSignal,
 ): Promise<ChatCompletionResult> {
-  if (isTauriRuntime()) {
+  if (!shouldUseProxyTransport()) {
     return requestViaTauriStream(payload, handlers, signal)
   }
   return requestViaProxy(payload, handlers, signal)

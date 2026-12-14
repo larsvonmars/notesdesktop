@@ -667,6 +667,7 @@ export default function SettingsModal({
                 onKeyDown={(event) => handleTabKeyDown(event, index)}
                 className={[
                   'focus-ring flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] font-medium',
+                  'min-h-[44px]',
                   'transition-colors duration-150',
                   'md:w-full md:justify-start md:rounded-md md:border-transparent md:px-2.5 md:py-2',
                   isActive

@@ -882,7 +882,7 @@ export default function SidebarTree({
   const countCls = 'shrink-0 text-[10.5px] font-medium tabular-nums text-muted'
   // Reserve a stable action zone so counts line up on every tree row, even
   // before the hover-revealed buttons appear.
-  const actionGroupCls = 'flex w-[50px] shrink-0 items-center justify-end gap-0.5'
+  const actionGroupCls = 'sidebar-action-group flex w-[50px] shrink-0 items-center justify-end gap-0.5'
 
   const unfiledCount = useMemo(
     () => allNotes.filter((note) => !note.folder_id && !note.project_id).length,

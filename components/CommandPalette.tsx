@@ -34,6 +34,7 @@ import {
 } from '@/lib/note-types'
 import { flattenFolderTree, matchesPaletteQuery } from '@/lib/workspace/palette-search'
 import { formatModShortcut } from '@/lib/platform'
+import { useBackHandler } from '@/lib/mobile/useBackHandler'
 
 const NOTE_TYPE_ICON_MAP: Record<NoteTypeIconKey, LucideIcon> = {
   'file-text': FileText,
@@ -128,6 +129,8 @@ export default function CommandPalette({
   const [contentMatches, setContentMatches] = useState<NoteSummary[]>([])
   const [isSearchingContent, setIsSearchingContent] = useState(false)
   const [learnCardMatches, setLearnCardMatches] = useState<Card[]>([])
+
+  useBackHandler(onClose, isOpen)
 
   // Learn cards are searched in the data layer too (debounced).
   useEffect(() => {

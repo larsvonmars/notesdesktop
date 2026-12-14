@@ -121,7 +121,7 @@ export default function ChatConversationList({
                         }
                         onDelete(conversation.id)
                       }}
-                      className="focus-ring absolute right-1 top-1/2 hidden h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:text-danger group-hover/row:flex"
+                      className="focus-ring absolute right-1 top-1/2 hidden h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:text-danger group-hover/row:flex group-focus-within/row:flex"
                       title="Delete conversation"
                       aria-label={`Delete conversation ${conversation.title}`}
                     >

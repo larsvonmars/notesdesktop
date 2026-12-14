@@ -1,5 +1,17 @@
 /** System prompts and starter prompts for the Chat view. */
 
+import {
+  BookOpen,
+  CalendarDays,
+  CheckSquare,
+  ClipboardList,
+  FolderOpen,
+  FolderTree,
+  GraduationCap,
+  PenLine,
+  Search,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { ChatFocusContext } from './types'
 
 /**
@@ -196,26 +208,27 @@ export function buildLatestReminder(options: {
 
 export interface ChatStarterPrompt {
   text: string
-  emoji: string
+  /** Interface icon paired with the prompt (never an emoji). */
+  icon: LucideIcon
 }
 
 export const CHAT_STARTERS: ChatStarterPrompt[] = [
-  { text: "What's on my plate today?", emoji: '📋' },
-  { text: 'Find my notes about a project', emoji: '🔎' },
-  { text: 'Summarise my most recent note', emoji: '📄' },
-  { text: 'Create a task for tomorrow', emoji: '✅' },
-  { text: 'Write a note with my ideas', emoji: '✍️' },
-  { text: 'Create flashcards from my notes', emoji: '🎓' },
-  { text: 'Plan my week in the calendar', emoji: '📅' },
+  { text: "What's on my plate today?", icon: ClipboardList },
+  { text: 'Find my notes about a project', icon: Search },
+  { text: 'Summarise my most recent note', icon: BookOpen },
+  { text: 'Create a task for tomorrow', icon: CheckSquare },
+  { text: 'Write a note with my ideas', icon: PenLine },
+  { text: 'Create flashcards from my notes', icon: GraduationCap },
+  { text: 'Plan my week in the calendar', icon: CalendarDays },
 ]
 
 export const AGENT_STARTERS: ChatStarterPrompt[] = [
-  { text: 'Plan my week: tasks and priorities', emoji: '🧠' },
-  { text: 'Review my projects and open tasks', emoji: '📁' },
-  { text: 'Find loose ends across my notes', emoji: '🔎' },
-  { text: 'Organise my notes into projects and folders', emoji: '🗂️' },
-  { text: 'Draft a weekly summary note', emoji: '✍️' },
-  { text: "What's on my plate today?", emoji: '📋' },
+  { text: 'Plan my week: tasks and priorities', icon: CalendarDays },
+  { text: 'Review my projects and open tasks', icon: FolderOpen },
+  { text: 'Find loose ends across my notes', icon: Search },
+  { text: 'Organise my notes into projects and folders', icon: FolderTree },
+  { text: 'Draft a weekly summary note', icon: PenLine },
+  { text: "What's on my plate today?", icon: ClipboardList },
 ]
 
 /** Fallback title prompt, used only when DeepSeek's inline `title` is absent. */

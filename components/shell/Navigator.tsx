@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { formatModShortcut } from '@/lib/platform'
+import { useBackHandler } from '@/lib/mobile/useBackHandler'
 import type { WorkspaceView } from '@/lib/workspace/types'
 import { cn } from './utils'
 import AccountMenu from './AccountMenu'
@@ -81,6 +82,8 @@ export default function Navigator({
   const drawerRef = useRef<HTMLElement | null>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
 
+  useBackHandler(onCloseMobileNav, isMobile && mobileOpen)
+
   useEffect(() => {
     if (!isMobile || !mobileOpen) return
     previousFocusRef.current = document.activeElement as HTMLElement | null
@@ -123,25 +126,25 @@ export default function Navigator({
   }, [isMobile, mobileOpen, onCloseMobileNav])
 
   const header = (onClose?: () => void) => (
-    <div className="shrink-0 px-2.5 pb-2 pt-2.5">
-      <div className="flex items-center gap-2">
+    <div className="shrink-0 px-3 pb-2.5 pt-2.5">
+      <div className="flex items-center gap-1.5">
         <img
           src="/icon-192.png"
           alt=""
-          className="h-[26px] w-[26px] shrink-0 rounded-[7px] object-contain ring-1 ring-border"
+          className="h-7 w-7 shrink-0 rounded-[7px] object-contain ring-1 ring-border"
         />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+        <span className="min-w-0 flex-1 truncate pl-1 text-[14px] font-semibold tracking-[-0.01em] text-foreground">
           MindViz Notes
         </span>
 
         <button
           type="button"
           onClick={onOpenSearch}
-          className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors active:bg-surface-hover md:h-9 md:w-9 md:hover:bg-surface-hover md:hover:text-foreground"
           aria-label={`Search everything (${formatModShortcut('K')})`}
           title={`Search everything (${formatModShortcut('K')})`}
         >
-          <Search className="h-[17px] w-[17px]" aria-hidden="true" />
+          <Search className="h-[18px] w-[18px]" aria-hidden="true" />
         </button>
 
         <AccountMenu
@@ -152,45 +155,46 @@ export default function Navigator({
           onOpenArchive={onOpenArchive}
           onSignOut={onSignOut}
           align="end"
+          large={isMobile}
         />
 
         {onClose ? (
           <button
             type="button"
             onClick={onClose}
-            data-drawer-autofocus=""
-            className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors active:bg-surface-hover md:h-9 md:w-9 md:hover:bg-surface-hover md:hover:text-foreground"
             aria-label="Close navigation"
             title="Close navigation"
           >
-            <X className="h-[17px] w-[17px]" aria-hidden="true" />
+            <X className="h-[19px] w-[19px]" aria-hidden="true" />
           </button>
         ) : (
           <button
             type="button"
             onClick={onToggleCollapsed}
-            className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors active:bg-surface-hover md:h-9 md:w-9 md:hover:bg-surface-hover md:hover:text-foreground"
             aria-label="Hide navigation"
             title={`Hide navigation (${formatModShortcut('\\')})`}
           >
-            <PanelLeftClose className="h-[17px] w-[17px]" aria-hidden="true" />
+            <PanelLeftClose className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <div className="mt-2 flex items-center gap-1">
+      <div className="mt-2.5 flex items-center gap-1">
         <WorkspaceSwitcher
           activeView={activeView}
           onNavigate={onNavigate}
           badges={learnBadge !== undefined ? { learn: learnBadge } : undefined}
           className="flex-1"
+          large={isMobile}
         />
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             onClick={onBack}
             disabled={!canGoBack || !onBack}
-            className="focus-ring flex h-8 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
+            className="focus-ring flex h-11 w-10 items-center justify-center rounded-md text-muted transition-colors active:bg-surface-hover disabled:pointer-events-none disabled:opacity-35 md:h-9 md:w-8 md:hover:bg-surface-hover md:hover:text-foreground"
             aria-label="Go back"
             title={`Back (${formatModShortcut('[')})`}
           >
@@ -200,7 +204,7 @@ export default function Navigator({
             type="button"
             onClick={onForward}
             disabled={!canGoForward || !onForward}
-            className="focus-ring flex h-8 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
+            className="focus-ring flex h-11 w-10 items-center justify-center rounded-md text-muted transition-colors active:bg-surface-hover disabled:pointer-events-none disabled:opacity-35 md:h-9 md:w-8 md:hover:bg-surface-hover md:hover:text-foreground"
             aria-label="Go forward"
             title={`Forward (${formatModShortcut(']')})`}
           >
@@ -227,7 +231,8 @@ export default function Navigator({
 
     return (
       <div
-        className={cn('fixed inset-0 z-[80] md:hidden', mobileOpen ? undefined : 'hidden')}
+        className="mobile-drawer-root fixed inset-0 z-[80]"
+        data-open={mobileOpen ? 'true' : 'false'}
         aria-hidden={mobileOpen ? undefined : true}
       >
         <button
@@ -243,13 +248,15 @@ export default function Navigator({
           role="dialog"
           aria-modal="true"
           aria-label="Workspace navigation"
-          className="safe-top fixed inset-y-0 left-0 z-50 flex w-[300px] max-w-[88vw] flex-col overflow-visible border-r border-border bg-surface shadow-lg"
+          tabIndex={-1}
+          data-drawer-autofocus=""
+          className="mobile-drawer safe-top fixed inset-y-0 left-0 z-50 flex w-[min(88vw,320px)] flex-col overflow-visible border-r border-border bg-surface shadow-lg focus:outline-none"
           {...swipeHandlers}
         >
           <div className="glass-divider shrink-0" aria-hidden="true" />
           {header(onCloseMobileNav)}
           <div className="glass-divider shrink-0" aria-hidden="true" />
-          <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+          <div className="mobile-drawer__body min-h-0 flex-1 overflow-hidden">{children}</div>
         </aside>
       </div>
     )
@@ -274,7 +281,7 @@ export default function Navigator({
         <button
           type="button"
           onClick={onToggleCollapsed}
-          className="focus-ring fixed left-3 top-1/2 z-30 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface-solid text-muted shadow-xs transition-colors hover:text-foreground"
+          className="focus-ring fixed left-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface-solid text-muted shadow-xs transition-colors hover:text-foreground"
           aria-label="Show navigation"
           title={`Show navigation (${formatModShortcut('\\')})`}
         >

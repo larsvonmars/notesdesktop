@@ -1,0 +1,392 @@
+/* ==========================================================================
+   MindViz Notes — mobile layer
+   --------------------------------------------------------------------------
+   Loaded after the utilities so it can correct the desktop-first defaults.
+   The "phone layout" breakpoint is width < 768px OR a short landscape window
+   (height <= 560px and width <= 1024px). `lib/useIsMobile.ts` uses the same
+   condition; keep the two in sync.
+
+   Everything here uses the semantic tokens — no raw palette values.
+   ========================================================================== */
+
+:root {
+  --app-height: 100dvh;
+}
+
+/* The Android host applies the real status-bar, cutout and navigation-bar
+   insets as padding on the WebView container (MainActivity.kt). Neutralise the
+   web-level safe-area variables there so the two mechanisms cannot stack. */
+:root[data-native='true'][data-platform='android'] {
+  --sat: 0px;
+  --sar: 0px;
+  --sab: 0px;
+  --sal: 0px;
+}
+
+/* --------------------------------------------------------------------------
+   Layout switches
+   -------------------------------------------------------------------------- */
+
+.mobile-tab-bar {
+  display: flex;
+}
+
+.mobile-drawer-root {
+  display: block;
+}
+
+.mobile-drawer-root[data-open='false'] {
+  display: none;
+}
+
+/* The shell lives inside the padded body, so subtract the top inset once. */
+.workspace-shell-root {
+  height: calc(var(--app-height, 100dvh) - var(--sat));
+}
+
+/* Marketing, auth and shared pages sit inside the padded body too; without
+   this they would be one inset taller than the viewport and scroll. */
+body > main {
+  min-height: calc(var(--app-height, 100dvh) - var(--sat));
+}
+
+.workspace-shell__content {
+  padding-bottom: calc(var(--mobile-bar-height, 60px) + var(--sab));
+}
+
+/* The phone layout is exactly the inverse of the JS condition. */
+@media (min-width: 768px) and (min-height: 561px) {
+  .mobile-tab-bar,
+  .mobile-drawer-root {
+    display: none;
+  }
+
+  .workspace-shell__content {
+    padding-bottom: 0;
+  }
+}
+
+/* The keyboard owns the bottom of the screen; the tab bar must yield. */
+:root[data-keyboard-open='true'] .workspace-shell__mobile-bar {
+  display: none;
+}
+
+:root[data-keyboard-open='true'] .workspace-shell__content {
+  padding-bottom: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Touch ergonomics
+   -------------------------------------------------------------------------- */
+
+/* Buttons should not wait 300ms for a double-tap. */
+button,
+[role='button'],
+a {
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+  /* Shared action buttons were sized for a mouse (32–36px). */
+  .glass-btn,
+  .glass-btn-primary {
+    min-height: 44px;
+  }
+
+  .glass-btn-ghost {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .glass-row {
+    min-height: 44px;
+  }
+
+  .segmented-item {
+    min-height: 40px;
+  }
+
+  .glass-input {
+    min-height: 44px;
+  }
+
+  .chat-composer .composer-tool {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .chat-composer .composer-send {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Planner toolbars are the densest controls in the product. */
+  .pl-toolbar button,
+  .pl-toolbar select,
+  .pl-toolbar input {
+    min-height: 44px;
+  }
+
+  /* The drawer is thumb territory: library rows and their trailing actions
+     get a full touch target instead of the 24px desktop affordance. */
+  .mobile-drawer button {
+    min-height: 44px;
+  }
+
+  .mobile-drawer button[aria-label] {
+    min-width: 44px;
+  }
+
+  /* The reserved 50px action zone was sized for 24px desktop affordances. */
+  .mobile-drawer .sidebar-action-group {
+    width: auto;
+    gap: 0;
+  }
+
+  [data-modal-header] button,
+  [data-modal-footer] button {
+    min-height: 44px;
+  }
+
+  /* Color swatches stay tappable on touch tablets, where `sm:` would shrink
+     them back to the desktop 32px. */
+  .project-color-swatch,
+  .deck-color-swatch {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* Keyboard hints are not actionable on a touch screen and take the space
+     that labels need. */
+  .kbd {
+    display: none;
+  }
+}
+
+/* Explicit escape hatch for dense toolbars that must stay compact. */
+.tap-44 {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.tap-40 {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+/* Desktop niceties that cost scarce space on a touch screen. */
+@media (pointer: coarse) and (max-width: 1023px) {
+  .touch-hide {
+    display: none !important;
+  }
+}
+
+/* A full-screen dialog owns the whole viewport on a phone: the tab bar must
+   not float above the dialog footer. */
+body:has([data-app-overlay]) .workspace-shell__mobile-bar {
+  display: none;
+}
+
+/* Horizontal strips: tabs, chips, filter bars. */
+.scroll-x {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* A quiet fade signals that a tab strip continues beyond the edge. */
+.section-tabs-scroll {
+  position: relative;
+  min-width: 0;
+}
+
+.section-tabs-scroll::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 28px;
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--background));
+  opacity: 0.9;
+}
+
+.section-tabs-scroll[data-scroll-end='true']::after {
+  opacity: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Bottom sheets (phone dialogs)
+   -------------------------------------------------------------------------- */
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.modal-sheet {
+  animation: sheet-up var(--duration-slow) var(--ease-out-soft) both;
+}
+
+.modal-scrim {
+  animation: scrim-in var(--duration-base) var(--ease-out-soft) both;
+}
+
+/* Phone layout: width < 768px OR a short landscape window (same as useIsMobile). */
+@media (max-width: 767px), ((max-height: 560px) and (max-width: 1024px)) {
+  .modal-sheet {
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - var(--sat) - 12px);
+    border-bottom-width: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-top-left-radius: var(--radius-xl);
+    border-top-right-radius: var(--radius-xl);
+  }
+
+  .modal-sheet [data-modal-footer] {
+    padding-bottom: calc(var(--space-4) + var(--sab));
+  }
+
+  .modal-sheet [data-modal-header] {
+    padding-top: var(--space-4);
+  }
+
+  .modal-sheet [data-modal-header] button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Sheet-style action menus that need to scroll on short screens. */
+.mobile-sheet {
+  max-height: calc(100dvh - var(--sat) - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: calc(var(--space-3) + var(--sab));
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+/* --------------------------------------------------------------------------
+   Floating controls and the keyboard
+   -------------------------------------------------------------------------- */
+
+.selection-toolbar-docked {
+  bottom: calc(var(--mobile-bar-height, 60px) + var(--sab) + 10px) !important;
+}
+
+:root[data-keyboard-open='true'] .selection-toolbar-docked {
+  bottom: calc(var(--keyboard-inset, 0px) + 10px) !important;
+}
+
+/* Keep floating inserters above the keyboard and clear of the tab bar. */
+.note-insert-fab {
+  bottom: calc(var(--mobile-bar-height, 60px) + var(--sab) + 12px);
+}
+
+:root[data-keyboard-open='true'] .note-insert-fab {
+  bottom: calc(var(--keyboard-inset, 0px) + 12px);
+}
+
+/* --------------------------------------------------------------------------
+   Safe areas in navigation and sheets
+   -------------------------------------------------------------------------- */
+
+.mobile-drawer {
+  padding-top: var(--sat);
+  padding-bottom: var(--sab);
+  height: 100%;
+}
+
+.mobile-drawer__body {
+  padding-bottom: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Small-screen density
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 767px) {
+  /* Page headers carry a lot of desktop air. Trim the vertical rhythm only;
+     the content keeps its own spacing. */
+  .page-header {
+    padding-top: var(--space-4);
+  }
+
+  .page-header__description {
+    display: none;
+  }
+
+  /* Tables and grids inside prose must not force the page sideways. */
+  .editor-content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 1023px) {
+  /* On tablets the navigator already narrows the content column. */
+  .page-header__description {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Web-only surfaces
+   -------------------------------------------------------------------------- */
+
+/* The packaged app has no browser chrome to account for. */
+:root[data-native='true'] .cookie-banner {
+  display: none;
+}
+
+/* In the workspace the notice sits above the tab bar instead of covering it. */
+@media (max-width: 767px), ((max-height: 560px) and (max-width: 1024px)) {
+  body:has(.workspace-shell-root) .cookie-banner {
+    bottom: calc(var(--mobile-bar-height, 60px) + var(--sab));
+  }
+}
+
+/* Reserve flow space for the notice on scrolling pages (not the workspace,
+   which is a fixed-height shell). */
+@media (max-width: 767px) {
+  :root[data-cookie-banner='true'] body:not(:has(.workspace-shell-root)) {
+    padding-bottom: calc(6rem + var(--sab));
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Motion
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-sheet,
+  .modal-scrim {
+    animation: none !important;
+  }
+}

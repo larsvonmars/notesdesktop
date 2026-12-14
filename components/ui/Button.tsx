@@ -79,6 +79,8 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
           'disabled:cursor-not-allowed disabled:opacity-50',
           'max-sm:min-h-[44px] max-sm:min-w-[44px]',
+          '[@media(pointer:coarse)]:min-h-[44px]',
+          isIconOnly ? '[@media(pointer:coarse)]:min-w-[44px]' : '',
           variantClasses[variant],
           isIconOnly ? iconOnlySizeClasses[size] : sizeClasses[size],
           variant === 'ghost' && !isIconOnly ? 'w-auto' : '',

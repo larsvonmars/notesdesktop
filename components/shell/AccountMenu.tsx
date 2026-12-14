@@ -22,6 +22,8 @@ export interface AccountMenuProps {
   onSignOut?: () => void
   /** Where the popover hangs from the trigger. */
   align?: 'start' | 'end'
+  /** Finger-sized trigger for the mobile drawer. */
+  large?: boolean
   className?: string
 }
 
@@ -39,6 +41,7 @@ export default function AccountMenu({
   onOpenArchive,
   onSignOut,
   align = 'end',
+  large = false,
   className = '',
 }: AccountMenuProps) {
   const { resolvedTheme, toggleTheme } = useTheme()
@@ -76,7 +79,9 @@ export default function AccountMenu({
   useEffect(() => {
     if (!open) return
     const frame = requestAnimationFrame(() => {
-      menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+      // Keep the container focused so touch users do not see a keyboard focus
+      // ring on the first row; arrow keys still move into the items.
+      menuRef.current?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
   }, [open])
@@ -102,7 +107,10 @@ export default function AccountMenu({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((previous) => !previous)}
-        className="focus-ring flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-solid text-[11px] font-semibold text-foreground transition-colors hover:bg-surface-hover"
+        className={cn(
+          'focus-ring flex items-center justify-center rounded-full border border-border bg-surface-solid font-semibold text-foreground transition-colors hover:bg-surface-hover',
+          large ? 'h-11 w-11 text-[12px]' : 'h-8 w-8 text-[11px]'
+        )}
         aria-label={`Account and settings — ${displayName}`}
         title={displayName}
         aria-haspopup="menu"

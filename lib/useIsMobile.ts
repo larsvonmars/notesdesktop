@@ -1,40 +1,60 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 const MOBILE_BREAKPOINT = 768
+const SHORT_VIEWPORT_HEIGHT = 560
+const LANDSCAPE_MAX_WIDTH = 1024
 
 /**
- * Detects a phone-sized viewport.
+ * True when the app should use its phone layout.
  *
- * This is intentionally *width-only*. Touch capability must not decide the
- * layout: an iPad or a touch-screen laptop is wide enough for the rail and the
- * library, and treating it as "mobile" used to hide every navigation control
- * (the rail was JS-hidden while the hamburger and tab bar were CSS-hidden at
- * ≥768px). Use {@link useTouchMode} when you need finger-sized targets.
+ * Width alone is not enough: a phone in landscape is 800–900px wide but only
+ * ~400px tall, and the desktop shell (a 288px navigator plus a page header)
+ * leaves almost no room to work. Short landscape windows therefore use the
+ * phone layout too, while tablets (which are never this short) do not.
+ *
+ * The same condition lives in `app/styles/mobile.css` and must stay in sync.
+ */
+export function usesMobileLayout(width: number, height: number): boolean {
+  return width < MOBILE_BREAKPOINT || (height <= SHORT_VIEWPORT_HEIGHT && width <= LANDSCAPE_MAX_WIDTH)
+}
+
+function readMobileLayout(): boolean {
+  if (typeof window === 'undefined') return false
+  return usesMobileLayout(window.innerWidth, window.innerHeight)
+}
+
+/**
+ * Detects a phone-sized viewport (or a short landscape window).
+ *
+ * This is intentionally *width (+ height) only*. Touch capability must not
+ * decide the layout: an iPad or a touch-screen laptop is wide enough for the
+ * rail and the library, and treating it as "mobile" used to hide every
+ * navigation control. Use {@link useTouchMode} when you need finger-sized
+ * targets.
  */
 export function useIsMobile(): boolean {
   // Initialize from the viewport so the first client paint already matches the
   // layout (avoids a desktop→mobile flash inside the Tauri webview).
-  const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT
-  )
+  const [isMobile, setIsMobile] = useState(readMobileLayout)
 
   useEffect(() => {
     const check = () => {
-      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
+      setIsMobile(readMobileLayout())
     }
 
     check()
 
     const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
-    const handler = () => check()
-    mql.addEventListener('change', handler)
-    window.addEventListener('resize', handler)
+    mql.addEventListener('change', check)
+    window.addEventListener('resize', check)
+    window.addEventListener('orientationchange', check)
 
     return () => {
-      mql.removeEventListener('change', handler)
-      window.removeEventListener('resize', handler)
+      mql.removeEventListener('change', check)
+      window.removeEventListener('resize', check)
+      window.removeEventListener('orientationchange', check)
     }
   }, [])
 

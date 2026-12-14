@@ -19,7 +19,7 @@ import {
 } from '@/lib/chat/conversations'
 import ChatPanel from './ChatPanel'
 import type { ChatToolTarget } from './ChatToolCallCard'
-import { ChatSidebarDrawer } from './ChatSidebar'
+import type { ChatSessionsSnapshot } from '@/components/shell/types'
 import type {
   ChatAttachment,
   ChatConversationSummary,
@@ -86,6 +86,16 @@ export interface ChatViewProps {
   onClearFocus?: () => void
   /** Jump from a tool result to the note, task or deck it refers to. */
   onOpenToolTarget?: (target: ChatToolTarget) => void
+  /** Report conversation history so the navigator can show the chat library. */
+  onSessionsChange?: (sessions: ChatSessionsSnapshot) => void
+  /** One-shot request from the navigator to open a conversation. */
+  openConversationId?: string | null
+  onOpenConversationConsumed?: () => void
+  /** One-shot request from the navigator to delete a conversation. */
+  deleteConversationId?: string | null
+  onDeleteConversationConsumed?: () => void
+  /** Open the workspace navigator's chat library (phones). */
+  onOpenLibrary?: () => void
 }
 
 export default function ChatView({
@@ -98,6 +108,12 @@ export default function ChatView({
   onInitialDraftConsumed,
   onClearFocus,
   onOpenToolTarget,
+  onSessionsChange,
+  openConversationId = null,
+  onOpenConversationConsumed,
+  deleteConversationId = null,
+  onDeleteConversationConsumed,
+  onOpenLibrary,
 }: ChatViewProps = {}) {
   const { user } = useAuth()
   const userId = user?.id ?? null
@@ -114,7 +130,6 @@ export default function ChatView({
   const [attachments, setAttachments] = useState<ChatAttachment[]>([])
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [historyOpen, setHistoryOpen] = useState(false)
   const [restored, setRestored] = useState(false)
   /** Conversation id recovered from the local cache, pending validation. */
   const [restoredConversationId, setRestoredConversationId] = useState<string | null>(null)
@@ -360,19 +375,14 @@ export default function ChatView({
     }
     newChatSignalRef.current = newChatSignal
     resetConversation()
-    setHistoryOpen(false)
     onNewChatSignalConsumed?.()
   }, [newChatSignal, onNewChatSignalConsumed, resetConversation])
 
   const handleSelectConversation = useCallback(
     async (id: string) => {
-      if (id === currentConversationId) {
-        setHistoryOpen(false)
-        return
-      }
+      if (id === currentConversationId) return
       abortRef.current?.abort()
       cancelPendingQuestionnaire()
-      setHistoryOpen(false)
       clearLocalCache()
       setCurrentConversationId(id)
       setStatus('ready')
@@ -402,6 +412,42 @@ export default function ChatView({
     },
     [currentConversationId, refreshConversations, resetConversation]
   )
+
+  // The navigator renders the conversation list next to the conversation. It
+  // owns no chat state: whatever this view knows is published up on change.
+  useEffect(() => {
+    onSessionsChange?.({
+      conversations,
+      currentId: currentConversationId,
+      loading: conversationsLoading,
+    })
+  }, [conversations, conversationsLoading, currentConversationId, onSessionsChange])
+
+  // Opening and deleting from the navigator are one-shot requests, consumed as
+  // soon as they are applied (same pattern as the shared new-chat signal).
+  const consumedOpenConversationRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openConversationId) {
+      consumedOpenConversationRef.current = null
+      return
+    }
+    if (consumedOpenConversationRef.current === openConversationId) return
+    consumedOpenConversationRef.current = openConversationId
+    onOpenConversationConsumed?.()
+    void handleSelectConversation(openConversationId)
+  }, [handleSelectConversation, onOpenConversationConsumed, openConversationId])
+
+  const consumedDeleteConversationRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!deleteConversationId) {
+      consumedDeleteConversationRef.current = null
+      return
+    }
+    if (consumedDeleteConversationRef.current === deleteConversationId) return
+    consumedDeleteConversationRef.current = deleteConversationId
+    onDeleteConversationConsumed?.()
+    void handleDeleteConversation(deleteConversationId)
+  }, [deleteConversationId, handleDeleteConversation, onDeleteConversationConsumed])
 
   const handleCopy = useCallback((id: string, text: string) => {
     void navigator.clipboard?.writeText(text).then(() => {
@@ -667,7 +713,7 @@ export default function ChatView({
             onForcedToolChange={setForcedTool}
             focus={focus}
             onClearFocus={onClearFocus}
-            onOpenHistory={() => setHistoryOpen(true)}
+            onOpenLibrary={onOpenLibrary}
             pendingToolConfirmation={pendingToolConfirmation}
             onResolveToolConfirmation={resolveToolConfirmation}
             pendingQuestionnaire={pendingQuestionnaire}
@@ -676,20 +722,6 @@ export default function ChatView({
           />
         </div>
       </div>
-
-      <ChatSidebarDrawer
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        conversations={conversations}
-        currentId={currentConversationId}
-        loading={conversationsLoading}
-        onSelect={handleSelectConversation}
-        onNew={() => {
-          resetConversation()
-          setHistoryOpen(false)
-        }}
-        onDelete={handleDeleteConversation}
-      />
     </div>
   )
 }

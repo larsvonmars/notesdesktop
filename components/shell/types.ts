@@ -1,5 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import type { NoteSummary, NoteType } from '@/lib/notes'
+import type { ChatConversationSummary } from '@/lib/chat/types'
+import type { PlannerLibraryScope } from '@/lib/planner/library'
 import type { WorkspaceView } from '@/lib/workspace/types'
 
 /**
@@ -74,4 +76,36 @@ export interface NoteTypeVisual {
   tileClassName: string
   /** Icon colour classes (theme aware). */
   iconClassName: string
+}
+
+/**
+ * Chat history, reported by {@link ChatView} so the navigator can show the chat
+ * library while the conversation stays mounted in the content column. `null`
+ * means the chat view has not reported yet (it is loaded on first visit).
+ */
+export interface ChatSessionsSnapshot {
+  conversations: ChatConversationSummary[]
+  currentId: string | null
+  loading: boolean
+}
+
+/**
+ * The planner side of the navigator's project list lives in `lib/planner/library`
+ * (the tasks view owns the data, the navigator only renders the snapshot).
+ * Re-exported here so shell components keep one types import.
+ */
+export type {
+  PlannerLibraryList,
+  PlannerLibraryProject,
+  PlannerLibraryScope,
+  PlannerLibrarySnapshot,
+} from '@/lib/planner/library'
+
+/**
+ * One-shot filter request from the navigator's project list. The nonce lets
+ * the same scope be requested twice in a row.
+ */
+export interface PlannerScopeRequest {
+  scope: PlannerLibraryScope
+  nonce: number
 }

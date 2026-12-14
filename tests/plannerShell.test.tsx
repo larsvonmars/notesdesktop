@@ -9,9 +9,10 @@ vi.mock('../lib/supabase', async () => {
 
 import TasksView from '@/components/TasksView'
 import ToastProvider from '@/components/ToastProvider'
+import PlannerNav from '@/components/planner/PlannerNav'
 
 describe('Planner shell', () => {
-  it('renders the planner header and sections', () => {
+  it('renders four primary sections and a More menu trigger', () => {
     const html = renderToStaticMarkup(
       <ToastProvider>
         <TasksView notes={[]} projects={[]} onSelectNote={() => {}} onOpenProject={() => {}} />
@@ -20,10 +21,24 @@ describe('Planner shell', () => {
 
     expect(html).toContain('Planner')
     expect(html).toContain('Overview')
+    expect(html).toContain('Tasks')
     expect(html).toContain('Calendar')
-    expect(html).toContain('Timetable')
-    expect(html).toContain('Smart plan')
+    expect(html).toContain('Projects')
+    expect(html).toContain('More planner sections')
+    // Secondary destinations live behind More, not in the always-visible strip.
+    expect(html).not.toContain('Timetable')
+    expect(html).not.toContain('Smart plan')
     expect(html).toContain('aria-label="Loading planner"')
+  })
+
+  it('marks the active primary destination', () => {
+    const html = renderToStaticMarkup(
+      <PlannerNav section="calendar" onChange={() => {}} />
+    )
+
+    expect(html).toContain('aria-current="page"')
+    expect(html).toContain('Calendar')
+    expect(html).toContain('aria-label="More planner sections"')
   })
 
   it('keeps planner sections in the page header instead of a second sidebar', () => {

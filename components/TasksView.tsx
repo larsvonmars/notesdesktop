@@ -3,21 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  CalendarDays,
   CalendarPlus,
-  Columns3,
-  Layers,
-  LayoutDashboard,
-  List,
   ListTodo,
   Plus,
-  Repeat,
-  Settings2,
   Star,
-  Wand2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import SectionTabs, { type SectionTabItem } from '@/components/shell/SectionTabs'
+import type { PlannerLibrarySnapshot, PlannerScopeRequest } from '@/components/shell/types'
+import {
+  buildPlannerLibrarySnapshot,
+  isTaskOverdue,
+  resolvePlannerScopeTarget,
+} from '@/lib/planner/library'
 import { useToast } from '@/components/ToastProvider'
 import type { NoteSummary } from '@/lib/notes'
 import { getProjects, type Project } from '@/lib/projects'
@@ -58,6 +55,7 @@ import {
   saveNotificationSettings,
 } from '@/lib/planner/preferences'
 import { deletePlan, fetchPlans, recordCompletion } from '@/lib/planner/storage'
+import { useTaskFilters } from '@/lib/planner/task-filters'
 import type {
   NotificationSettings,
   PlannerDisplayPreferences,
@@ -66,8 +64,9 @@ import type {
 import CalendarView from './planner/CalendarView'
 import EventFormModal from './planner/EventFormModal'
 import OverviewView from './planner/OverviewView'
-import { PlannerToolbar, ToolbarSelect } from './planner/PlannerUi'
 import type { PlannerSection } from '@/lib/planner/sections'
+import { PLANNER_SECTION_LABELS } from '@/lib/planner/sections'
+import PlannerNav from './planner/PlannerNav'
 import PlannerSettingsView from './planner/PlannerSettingsView'
 import ProjectsView from './planner/ProjectsView'
 import SmartPlannerView from './planner/SmartPlannerView'
@@ -75,9 +74,8 @@ import TaskDetailPanel from './planner/TaskDetailPanel'
 import TaskFormModal from './planner/TaskFormModal'
 import TaskKanbanView from './planner/TaskKanbanView'
 import TaskListView from './planner/TaskListView'
+import TasksToolbar, { type TaskViewMode } from './planner/TasksToolbar'
 import TimetableView from './planner/TimetableView'
-
-type TaskMode = 'list' | 'board'
 
 const SECTION_STORAGE_KEY = 'planner:section'
 
@@ -96,41 +94,6 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
       },
     )
   })
-}
-
-const SECTION_META: Record<PlannerSection, { title: string; description: string }> = {
-  overview: {
-    title: 'Overview',
-    description: 'Your day, week and plans at a glance.',
-  },
-  tasks: {
-    title: 'Tasks',
-    description: 'Everything on your plate, as a list or a board.',
-  },
-  starred: {
-    title: 'Starred',
-    description: 'Tasks you flagged to keep close.',
-  },
-  projects: {
-    title: 'Projects',
-    description: 'Projects with tasks assigned, and the tasks underneath them.',
-  },
-  calendar: {
-    title: 'Calendar',
-    description: 'Month, week, day and agenda views of your time.',
-  },
-  timetable: {
-    title: 'Timetable',
-    description: 'Your repeating weekly schedule, generated on the fly.',
-  },
-  plan: {
-    title: 'Smart plan',
-    description: 'Let the planner block out time for what matters.',
-  },
-  settings: {
-    title: 'Planner settings',
-    description: 'Scheduling, calendar display and reminder preferences.',
-  },
 }
 
 const SECTION_SHORTCUTS: Record<string, PlannerSection> = {
@@ -168,6 +131,13 @@ export interface TasksViewProps {
   onFocusEventConsumed?: () => void
   /** Notifies the shell so the active planner section stays in sync. */
   onSectionChange?: (section: PlannerSection) => void
+  /** Publishes counts and filter scope for the navigator's project list. */
+  onLibraryChange?: (snapshot: PlannerLibrarySnapshot) => void
+  /** One-shot filter request from the navigator's project list. */
+  scopeRequest?: PlannerScopeRequest | null
+  onScopeRequestConsumed?: () => void
+  /** One-shot retry request from the navigator after a load failure. */
+  retrySignal?: number
 }
 
 export default function TasksView({
@@ -188,6 +158,10 @@ export default function TasksView({
   focusEventId,
   onFocusEventConsumed,
   onSectionChange,
+  onLibraryChange,
+  scopeRequest = null,
+  onScopeRequestConsumed,
+  retrySignal = 0,
 }: TasksViewProps) {
   const toast = useToast()
 
@@ -213,7 +187,8 @@ export default function TasksView({
     }
     return 'overview'
   })
-  const [taskMode, setTaskMode] = useState<TaskMode>('list')
+  const [taskMode, setTaskMode] = useState<TaskViewMode>('list')
+  const [quickTaskTitle, setQuickTaskTitle] = useState('')
   /** Day currently shown by the Calendar section (drives header creation). */
   const [calendarFocusDate, setCalendarFocusDate] = useState<Date | null>(null)
   const [calendarFocusEventId, setCalendarFocusEventId] = useState<string | null>(null)
@@ -248,6 +223,8 @@ export default function TasksView({
   const [eventDefaultRecurring, setEventDefaultRecurring] = useState(false)
 
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null)
+  /** The view's own scroll container, so a navigator scope change starts at the top. */
+  const viewScrollRef = useRef<HTMLDivElement | null>(null)
 
   const notifiedRef = useRef<Set<string>>(new Set())
 
@@ -533,20 +510,12 @@ export default function TasksView({
 
   // ── Derived data ───────────────────────────────────────────────────
 
-  const openTasks = useMemo(() => tasks.filter(isTaskOpen), [tasks])
-
   /**
-   * Dated events for the next seven days, with recurring series expanded. The
-   * raw rows only carry each series' original date, which made the header and
-   * sidebar counts understate (or entirely miss) regular events.
+   * Tasks in the current Planner scope. Filtering by status, priority, search
+   * and grouping is handled by `useTaskFilters` so the list, the board and the
+   * toolbar share one model.
    */
-  const upcomingExpandedEvents = useMemo(() => {
-    const start = getStartOfDay(new Date())
-    const end = addDays(start, 7)
-    return expandCalendarEvents(events, recurrencePatterns, start, end).filter(
-      (event) => !event.is_cancelled,
-    )
-  }, [events, recurrencePatterns])
+  const openTasks = useMemo(() => tasks.filter(isTaskOpen), [tasks])
 
   const filteredTasks = useMemo(
     () =>
@@ -568,6 +537,27 @@ export default function TasksView({
         return true
       }),
     [tasks, projectFilter, listFilter],
+  )
+
+  // One controlled filter model shared by the list, the board and the toolbar.
+  const taskFilters = useTaskFilters({ tasks: filteredTasks, projects: localProjects })
+
+  const projectFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All projects' },
+      { value: 'none', label: 'No project' },
+      ...localProjects.map((project) => ({ value: project.id, label: project.name })),
+    ],
+    [localProjects],
+  )
+
+  const listFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All lists' },
+      { value: 'none', label: 'No list' },
+      ...taskLists.map((list) => ({ value: list.id, label: list.name })),
+    ],
+    [taskLists],
   )
 
   const detailTask = detailTaskId
@@ -979,7 +969,12 @@ export default function TasksView({
 
   // ── Render ─────────────────────────────────────────────────────────
 
-  const sectionMeta = SECTION_META[section]
+  const starredTasks = useMemo(() => tasks.filter((task) => task.is_starred), [tasks])
+  const isSecondarySection =
+    section === 'starred' ||
+    section === 'timetable' ||
+    section === 'plan' ||
+    section === 'settings'
 
   const todayLabel = useMemo(
     () =>
@@ -991,91 +986,159 @@ export default function TasksView({
     [],
   )
 
+  const compactTodayLabel = useMemo(
+    () =>
+      new Date().toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      }),
+    [],
+  )
+
   const headerCounts = useMemo(
     () => ({
       open: openTasks.length,
-      events: upcomingExpandedEvents.length,
-      overdue: openTasks.filter(
-        (task) =>
-          task.due_date && new Date(task.due_date).getTime() < getStartOfDay(new Date()).getTime(),
-      ).length,
+      overdue: openTasks.filter((task) => isTaskOverdue(task)).length,
     }),
-    [openTasks, upcomingExpandedEvents],
+    [openTasks],
   )
 
-  const starredTasks = useMemo(() => tasks.filter((task) => task.is_starred), [tasks])
+  // ── Navigator library ──────────────────────────────────────────────
+  // The project list lives in the navigator, but tasks, lists and the active
+  // filter are owned here. Publish a compact snapshot; accept one-shot filter
+  // requests back. The navigator therefore never re-fetches planner data.
 
+  const librarySnapshot = useMemo<PlannerLibrarySnapshot>(
+    () =>
+      buildPlannerLibrarySnapshot({
+        section,
+        tasks,
+        taskLists,
+        projects: localProjects,
+        projectFilter,
+        listFilter,
+        loading: isLoading,
+        error: loadError,
+      }),
+    [isLoading, listFilter, loadError, localProjects, projectFilter, section, taskLists, tasks],
+  )
 
-  const plannerTabs: SectionTabItem<PlannerSection>[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'tasks', label: 'Tasks', icon: ListTodo, badge: headerCounts.open || null },
-    { id: 'starred', label: 'Starred', icon: Star },
-    { id: 'projects', label: 'Projects', icon: Layers },
-    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
-    { id: 'timetable', label: 'Timetable', icon: Repeat },
-    { id: 'plan', label: 'Smart plan', icon: Wand2 },
-    { id: 'settings', label: 'Settings', icon: Settings2 },
-  ]
+  useEffect(() => {
+    onLibraryChange?.(librarySnapshot)
+  }, [librarySnapshot, onLibraryChange])
+
+  const consumedScopeRequestRef = useRef(0)
+  useEffect(() => {
+    if (!scopeRequest) return
+    if (scopeRequest.nonce === consumedScopeRequestRef.current) return
+    consumedScopeRequestRef.current = scopeRequest.nonce
+    onScopeRequestConsumed?.()
+
+    const target = resolvePlannerScopeTarget(scopeRequest.scope)
+    if (!target) return
+
+    setSection(target.section)
+    setProjectFilter(target.projectFilter)
+    setListFilter(target.listFilter)
+
+    // The task list scrolled to the old scope is meaningless under the new one.
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    viewScrollRef.current?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+  }, [onScopeRequestConsumed, scopeRequest])
+
+  const consumedRetryRef = useRef(0)
+  useEffect(() => {
+    if (!retrySignal) {
+      consumedRetryRef.current = 0
+      return
+    }
+    if (retrySignal === consumedRetryRef.current) return
+    consumedRetryRef.current = retrySignal
+    void loadData()
+  }, [loadData, retrySignal])
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto scroll-thin">
-      <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:pb-12">
-        <header className="animate-rise-in">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div ref={viewScrollRef} className="h-full min-h-0 overflow-y-auto scroll-pt-16 scroll-thin">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 sm:px-6 sm:pt-5 lg:px-8 lg:pb-12">
+        <header className="page-header animate-rise-in">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+              <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-foreground sm:text-[30px]">
                 Planner
-                <span aria-hidden="true" className="h-px w-5 bg-border-strong" />
-                <span className="normal-case tracking-normal text-foreground/70">{todayLabel}</span>
-              </p>
-              <h1 className="mt-1.5 font-display text-[26px] font-semibold tracking-[-0.02em] text-foreground sm:text-[30px]">
-                {sectionMeta.title}
               </h1>
-              <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">
-                {sectionMeta.description}
+              <p className="mt-0.5 text-[12px] text-muted sm:text-[13px]">
+                <span className="sm:hidden">{compactTodayLabel}</span>
+                <span className="hidden sm:inline">
+                  {todayLabel} · {headerCounts.open} open
+                  {headerCounts.overdue > 0 ? ` · ${headerCounts.overdue} overdue` : ''}
+                </span>
               </p>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                icon={CalendarPlus}
-                onClick={() => openNewEvent()}
-              >
-                New event
-              </Button>
-              <Button type="button" variant="primary" size="md" icon={Plus} onClick={() => openNewTask()}>
-                New task
-              </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {section === 'calendar' ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    icon={CalendarPlus}
+                    onClick={() => openNewEvent()}
+                  >
+                    New event
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    icon={ListTodo}
+                    aria-label="New task"
+                    title="New task"
+                    onClick={() => openNewTask()}
+                  />
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    icon={Plus}
+                    onClick={() => openNewTask()}
+                  >
+                    New task
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    icon={CalendarPlus}
+                    aria-label="New event"
+                    title="New event"
+                    onClick={() => openNewEvent()}
+                  />
+                </>
+              )}
             </div>
-          </div>
-
-          <SectionTabs
-            label="Planner sections"
-            items={plannerTabs}
-            value={section}
-            onChange={setSection}
-            className="mt-4"
-          />
-
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
-            <span>
-              {headerCounts.open} open {headerCounts.open === 1 ? 'task' : 'tasks'}
-            </span>
-            {headerCounts.overdue > 0 ? (
-              <span className="inline-flex items-center gap-1 font-medium text-danger">
-                <AlertTriangle size={12} aria-hidden="true" />
-                {headerCounts.overdue} overdue
-              </span>
-            ) : null}
-            <span>
-              {headerCounts.events} {headerCounts.events === 1 ? 'event' : 'events'} this week
-            </span>
-            <span>{Math.round(availableMinutes / 60)}h free today</span>
           </div>
         </header>
+
+        <div className="sticky top-0 z-30 -mx-4 mt-3 border-b border-border bg-background px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+          <PlannerNav
+            section={section}
+            onChange={setSection}
+            openTaskCount={headerCounts.open}
+          />
+          {isSecondarySection ? (
+            <p className="flex items-center gap-1.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-accent sm:hidden">
+              <span className="h-1 w-1 rounded-full bg-accent" aria-hidden="true" />
+              {PLANNER_SECTION_LABELS[section]}
+            </p>
+          ) : null}
+        </div>
 
 
         {(loadError || eventsError) && (
@@ -1113,80 +1176,86 @@ export default function TasksView({
             )}
 
             {section === 'tasks' && (
-              <div className="space-y-3">
-                <PlannerToolbar label="Task controls">
-                  <div className="segmented" role="tablist" aria-label="Task view mode">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={taskMode === 'list'}
-                      data-active={taskMode === 'list'}
-                      onClick={() => setTaskMode('list')}
-                      className="segmented-item h-8 gap-1.5 px-3 text-[12px]"
-                    >
-                      <List size={13} />
-                      List
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={taskMode === 'board'}
-                      data-active={taskMode === 'board'}
-                      onClick={() => setTaskMode('board')}
-                      className="segmented-item h-8 gap-1.5 px-3 text-[12px]"
-                    >
-                      <Columns3 size={13} />
-                      Board
-                    </button>
-                  </div>
+              <div className="w-full space-y-2.5">
+                {taskMode === 'list' ? (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      const title = quickTaskTitle.trim()
+                      if (!title) return
+                      void handleQuickAdd(title, new Date())
+                      setQuickTaskTitle('')
+                    }}
+                    className="glass-card p-1.5"
+                  >
+                    <div className="relative">
+                      <button
+                        type="submit"
+                        aria-label="Add task"
+                        className="focus-ring absolute left-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-accent"
+                      >
+                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-light)]">
+                          <Plus size={14} aria-hidden="true" />
+                        </span>
+                      </button>
+                      <input
+                        value={quickTaskTitle}
+                        onChange={(event) => setQuickTaskTitle(event.target.value)}
+                        placeholder="Add a task…"
+                        aria-label="Quick add a task"
+                        className="h-11 w-full rounded-lg border border-transparent bg-transparent pl-12 pr-3 text-[14px] text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-[var(--border)] focus:bg-[var(--surface-sunken)] sm:h-10 sm:text-sm"
+                      />
+                    </div>
+                  </form>
+                ) : null}
 
-                  <ToolbarSelect
-                    value={projectFilter}
-                    onChange={setProjectFilter}
-                    ariaLabel="Filter tasks by project"
-                    options={[
-                      { value: 'all', label: 'All projects' },
-                      { value: 'none', label: 'No project' },
-                      ...localProjects.map((project) => ({
-                        value: project.id,
-                        label: project.name,
-                      })),
-                    ]}
-                  />
-
-                  <ToolbarSelect
-                    value={listFilter}
-                    onChange={setListFilter}
-                    ariaLabel="Filter tasks by list"
-                    options={[
-                      { value: 'all', label: 'All lists' },
-                      { value: 'none', label: 'No list' },
-                      ...taskLists.map((list) => ({ value: list.id, label: list.name })),
-                    ]}
-                  />
-
-                  <span className="ml-auto shrink-0 pr-1 text-[11px] tabular-nums text-muted">
-                    {filteredTasks.length} of {tasks.length} tasks
-                  </span>
-                </PlannerToolbar>
+                <TasksToolbar
+                  mode={taskMode}
+                  onModeChange={setTaskMode}
+                  filters={taskFilters}
+                  projectFilter={projectFilter}
+                  projectOptions={projectFilterOptions}
+                  onProjectFilterChange={setProjectFilter}
+                  listFilter={listFilter}
+                  listOptions={listFilterOptions}
+                  onListFilterChange={setListFilter}
+                  totalCount={filteredTasks.length}
+                  visibleCount={
+                    taskMode === 'list'
+                      ? taskFilters.listTasks.length
+                      : taskFilters.boardTasks.length
+                  }
+                />
 
                 {taskMode === 'list' ? (
                   <TaskListView
-                    tasks={filteredTasks}
+                    tasks={taskFilters.listTasks}
+                    groupBy={taskFilters.state.groupBy}
                     projects={localProjects}
                     notes={notes}
                     recurrencePatterns={recurrencePatterns}
+                    totalCount={filteredTasks.length}
+                    hasActiveFilters={
+                      taskFilters.activeFilterCount > 0 ||
+                      taskFilters.state.status !== 'all' ||
+                      projectFilter !== 'all' ||
+                      listFilter !== 'all'
+                    }
+                    onClearFilters={() => {
+                      taskFilters.clearFilters()
+                      setProjectFilter('all')
+                      setListFilter('all')
+                    }}
                     onOpenTask={(task) => setDetailTaskId(task.id)}
                     onEditTask={openEditTask}
                     onToggleComplete={(task) => void handleToggleComplete(task)}
                     onToggleStar={(task) => void handleToggleStar(task)}
                     onDeleteTask={(task) => void handleDeleteTask(task)}
-                    onQuickAdd={(title, date) => void handleQuickAdd(title, date)}
                     onNewTask={() => openNewTask()}
                   />
                 ) : (
                   <TaskKanbanView
-                    tasks={filteredTasks}
+                    tasks={taskFilters.boardTasks}
                     projects={localProjects}
                     onOpenTask={(task) => setDetailTaskId(task.id)}
                     onToggleStar={(task) => void handleToggleStar(task)}
@@ -1201,7 +1270,7 @@ export default function TasksView({
             )}
 
             {section === 'starred' && (
-              <div className="space-y-3">
+              <div className="w-full space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="flex items-center gap-2 font-display text-base font-semibold text-foreground">
@@ -1212,23 +1281,14 @@ export default function TasksView({
                       {starredTasks.filter(isTaskOpen).length} open · {starredTasks.length} total
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    icon={Plus}
-                    onClick={() => openNewTask()}
-                  >
-                    New task
-                  </Button>
                 </div>
                 <TaskListView
                   tasks={starredTasks}
+                  groupBy="due"
                   projects={localProjects}
                   notes={notes}
                   recurrencePatterns={recurrencePatterns}
-                  starredOnly
-                  defaultStatusFilter="all"
+                  totalCount={starredTasks.length}
                   emptyTitle="No starred tasks"
                   emptyDescription="Star a task to keep it within easy reach."
                   onOpenTask={(task) => setDetailTaskId(task.id)}
@@ -1236,7 +1296,6 @@ export default function TasksView({
                   onToggleComplete={(task) => void handleToggleComplete(task)}
                   onToggleStar={(task) => void handleToggleStar(task)}
                   onDeleteTask={(task) => void handleDeleteTask(task)}
-                  onQuickAdd={(title, date) => void handleQuickAdd(title, date)}
                   onNewTask={() => openNewTask()}
                 />
               </div>

@@ -64,7 +64,8 @@ export interface ChatPanelProps {
   /** Note the conversation is anchored to, shown as a chip above the composer. */
   focus?: ChatFocusContext | null
   onClearFocus?: () => void
-  onOpenHistory?: () => void
+  /** Opens the workspace navigator's chat library (phones). */
+  onOpenLibrary?: () => void
   /** Destructive tool awaiting explicit approval. */
   pendingToolConfirmation?: ToolConfirmationRequest | null
   onResolveToolConfirmation?: (approved: boolean) => void
@@ -437,7 +438,7 @@ export default function ChatPanel({
   onForcedToolChange,
   focus = null,
   onClearFocus,
-  onOpenHistory,
+  onOpenLibrary,
   pendingToolConfirmation = null,
   onResolveToolConfirmation,
   pendingQuestionnaire = null,
@@ -505,13 +506,13 @@ export default function ChatPanel({
     <div className="relative flex h-full min-h-0 flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] px-3">
         <div className="flex min-w-0 items-center gap-2">
-          {onOpenHistory && (
+          {onOpenLibrary && (
             <button
               type="button"
-              onClick={onOpenHistory}
-              className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground lg:hidden"
-              aria-label="Show chat history"
-              title="Show chat history"
+              onClick={onOpenLibrary}
+              className="focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted transition-colors active:bg-[var(--surface-hover)] md:hidden"
+              aria-label="Show chats"
+              title="Show chats"
             >
               <History className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -545,10 +546,10 @@ export default function ChatPanel({
                         ? 'Agent mode'
                         : 'Ready'}
               </span>
-              <span className="shrink-0" aria-hidden="true">
+              <span className="hidden shrink-0 sm:inline" aria-hidden="true">
                 ·
               </span>
-              <span className="flex min-w-0 items-center gap-1">
+              <span className="hidden min-w-0 items-center gap-1 sm:flex">
                 <Cpu className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span className="truncate">{modelLabel}</span>
               </span>
@@ -566,6 +567,7 @@ export default function ChatPanel({
               aria-pressed={!agentMode}
               className="segmented-item"
               title="Chat mode"
+              aria-label="Chat mode"
             >
               <MessageSquare className="h-3 w-3" aria-hidden="true" />
               <span className="hidden sm:inline">Chat</span>
@@ -578,6 +580,7 @@ export default function ChatPanel({
               aria-pressed={agentMode}
               className="segmented-item"
               title="Agent mode plans, delegates to sub-agents and acts autonomously"
+              aria-label="Agent mode"
             >
               <Brain className="h-3 w-3" aria-hidden="true" />
               <span className="hidden sm:inline">Agent</span>
@@ -586,10 +589,11 @@ export default function ChatPanel({
           <button
             type="button"
             onClick={onNewChat}
-            className="focus-ring flex h-8 items-center gap-1 rounded-lg px-2 text-[11.5px] font-medium text-muted transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground"
+            className="focus-ring flex h-11 w-11 items-center justify-center gap-1 rounded-lg px-0 text-[11.5px] font-medium text-muted transition-colors active:bg-[var(--surface-hover)] sm:h-8 sm:w-auto sm:px-2"
             title="New chat"
+            aria-label="New chat"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">New</span>
           </button>
         </div>
@@ -597,7 +601,7 @@ export default function ChatPanel({
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center px-5 py-8 text-center">
+          <div className="flex h-full flex-col items-center justify-start px-5 py-6 text-center sm:justify-center sm:py-8">
             <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl border border-accent/20 bg-accent-light">
               {agentMode ? (
                 <Brain className="h-7 w-7 text-accent" aria-hidden="true" />
@@ -614,19 +618,22 @@ export default function ChatPanel({
                 : 'Ask about your notes, folders, projects or tasks, or research the web — I will look things up and take action for you.'}
             </p>
             <div className="flex max-w-xl flex-wrap justify-center gap-2">
-              {starters.map((starter, index) => (
-                <button
-                  key={starter.text}
-                  type="button"
-                  onClick={() => onStarterClick(starter.text)}
-                  className="focus-ring inline-flex animate-rise-in items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-foreground shadow-sm transition-colors hover:border-accent/40 hover:text-accent"
-                  style={{ animationDelay: `${index * 50}ms` }}
-                >
-                  <span aria-hidden="true">{starter.emoji}</span>
-                  <span>{starter.text}</span>
-                  <ChevronRight className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
-                </button>
-              ))}
+              {starters.map((starter, index) => {
+                const StarterIcon = starter.icon
+                return (
+                  <button
+                    key={starter.text}
+                    type="button"
+                    onClick={() => onStarterClick(starter.text)}
+                    className="focus-ring inline-flex min-h-[42px] animate-rise-in items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[12px] text-foreground shadow-sm transition-colors active:border-accent/40 active:bg-surface-hover hover:border-accent/40 hover:text-accent"
+                    style={{ animationDelay: `${index * 50}ms` }}
+                  >
+                    <StarterIcon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                    <span>{starter.text}</span>
+                    <ChevronRight className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+                  </button>
+                )
+              })}
             </div>
           </div>
         ) : (
@@ -731,17 +738,20 @@ export default function ChatPanel({
           )}
           {messages.length > 0 && !input.trim() && !streaming && starters.length > 0 && (
             <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 scroll-thin">
-              {starters.slice(0, 4).map((starter) => (
-                <button
-                  key={starter.text}
-                  type="button"
-                  onClick={() => onStarterClick(starter.text)}
-                  className="focus-ring inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] text-muted transition-colors hover:border-accent/40 hover:text-foreground"
-                >
-                  <span aria-hidden="true">{starter.emoji}</span>
-                  <span>{starter.text.length > 30 ? `${starter.text.slice(0, 30)}…` : starter.text}</span>
-                </button>
-              ))}
+              {starters.slice(0, 4).map((starter) => {
+                const StarterIcon = starter.icon
+                return (
+                  <button
+                    key={starter.text}
+                    type="button"
+                    onClick={() => onStarterClick(starter.text)}
+                    className="focus-ring inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] text-muted transition-colors active:border-accent/40 hover:border-accent/40 hover:text-foreground"
+                  >
+                    <StarterIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{starter.text.length > 30 ? `${starter.text.slice(0, 30)}…` : starter.text}</span>
+                  </button>
+                )
+              })}
             </div>
           )}
 

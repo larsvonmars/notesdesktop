@@ -65,8 +65,8 @@
   /* Skip link — first stop in the tab order. */
   .skip-link {
     position: fixed;
-    top: var(--space-3);
-    left: var(--space-3);
+    top: calc(var(--space-3) + var(--sat));
+    left: calc(var(--space-3) + var(--sal));
     z-index: 100;
     transform: translateY(-160%);
     border-radius: var(--radius-md);

@@ -208,7 +208,7 @@ export default function OverviewView({
 
   return (
     <div className="space-y-4">
-      <div className="pl-stagger grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+      <div className="pl-stagger grid grid-cols-2 gap-2.5 sm:gap-3 2xl:grid-cols-4">
         <StatCard
           icon={ListTodo}
           tone="accent"

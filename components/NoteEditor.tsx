@@ -23,6 +23,7 @@ import {
   Plus,
   PanelRight,
   MoreHorizontal,
+  ChevronLeft,
   Share2,
   Download,
   FileText,
@@ -154,6 +155,8 @@ interface NoteEditorProps {
     isAuto?: boolean
   ) => Promise<void>
   onCancel?: () => void
+  /** Phones: leave the editor and return to the note list. */
+  onBack?: () => void
   onDelete?: (id: string) => Promise<void>
   initialNoteType?: NoteType
   /** When set, the new mindmap uses this template's data instead of the single-root default */
@@ -337,6 +340,7 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
   note,
   onSave, 
   onCancel, 
+  onBack,
   onDelete,
   initialNoteType = 'rich-text',
   mindmapTemplateId,
@@ -3409,8 +3413,18 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
                 style={{ position: 'absolute', inset: 0 }}
               />
               {/* Document header — inline title (works at every width) */}
-              <div className="relative flex shrink-0 items-center gap-2 px-3 py-2 sm:gap-3 sm:px-6">
-                {/* Note type chip — the document's identity at a glance */}
+              <div className="relative flex shrink-0 items-center gap-1.5 px-2 py-2 sm:gap-3 sm:px-6">
+                {isMobile && onBack ? (
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="focus-ring flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted transition-colors active:bg-surface-hover"
+                    aria-label="Back to notes"
+                    title="Back to notes"
+                  >
+                    <ChevronLeft size={22} aria-hidden />
+                  </button>
+                ) : null}
                 <span
                   className="hidden h-6 shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface pl-1 pr-2.5 sm:flex"
                   title={typePresentation.label}
@@ -3421,13 +3435,6 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
                   <span className="text-[11px] font-medium tracking-[-0.01em] text-foreground">
                     {typePresentation.label}
                   </span>
-                </span>
-                <span
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface sm:hidden"
-                  title={typePresentation.label}
-                  aria-hidden
-                >
-                  <TypeChipIcon size={12} className={typePresentation.iconClassName} />
                 </span>
 
                 <input
@@ -3440,13 +3447,14 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
                   placeholder="Untitled note"
                   aria-label="Note title"
                   disabled={isDeleting}
-                  className="-mx-1 min-w-0 flex-1 truncate rounded-md border-0 bg-transparent px-1 py-0.5 text-[15px] font-semibold tracking-[-0.01em] text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-light sm:text-lg"
+                  enterKeyHint="done"
+                  className="-mx-1 min-h-[44px] min-w-0 flex-1 truncate rounded-md border-0 bg-transparent px-1 py-1 text-base font-semibold tracking-[-0.01em] text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-light sm:min-h-0 sm:text-lg"
                 />
 
                 {/* Quiet save state — mirrors the details panel, never steals focus */}
                 {saveState && (
                   <div
-                    className="hidden shrink-0 items-center gap-1.5 md:flex"
+                    className="flex shrink-0 items-center gap-1.5"
                     title={
                       saveState.tone === 'accent'
                         ? 'Saving note'
@@ -3454,9 +3462,10 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
                           ? 'Unsaved changes'
                           : `Saved ${lastSaveDisplay ?? ''}`.trim()
                     }
+                    aria-live="polite"
                   >
                     {saveState.tone === 'accent' ? (
-                      <Loader2 size={11} className="animate-spin text-accent" />
+                      <Loader2 size={12} className="animate-spin text-accent" />
                     ) : (
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
@@ -3466,7 +3475,7 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
                       />
                     )}
                     <span
-                      className={`text-[11px] font-medium tabular-nums ${
+                      className={`text-[10px] font-medium tabular-nums sm:text-[11px] ${
                         saveState.tone === 'accent'
                           ? 'text-accent'
                           : saveState.tone === 'warning'
@@ -3474,32 +3483,32 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
                             : 'text-muted'
                       }`}
                     >
-                      {saveState.label}
+                      {isMobile && saveState.tone === 'success' ? 'Saved' : saveState.label}
                     </span>
                   </div>
                 )}
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-0.5">
                   {isMobile && (
                     <button
                       type="button"
                       onClick={() => setShowMobileActions(true)}
-                      className="focus-ring flex h-8 w-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-hover hover:text-foreground sm:h-7 sm:w-7"
+                      className="focus-ring flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors active:bg-surface-hover"
                       aria-label="Open note actions"
                       title="Note actions"
                     >
-                      <MoreHorizontal size={18} />
+                      <MoreHorizontal size={20} />
                     </button>
                   )}
                   {compactDetails && (
                     <button
                       type="button"
                       onClick={() => setCompactDetailsOpen(true)}
-                      className="focus-ring flex h-8 w-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-hover hover:text-foreground sm:h-7 sm:w-7"
+                      className="focus-ring flex h-10 w-10 items-center justify-center rounded-full text-muted transition-colors active:bg-surface-hover"
                       aria-label="Open note details"
                       title="Note details"
                     >
-                      <PanelRight size={16} />
+                      <PanelRight size={17} />
                     </button>
                   )}
                 </div>
@@ -3756,10 +3765,11 @@ const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorWithPanelProps>(functi
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => editorRef.current?.openSlashMenu()}
           className={`focus-ring group fixed z-40 flex items-center justify-center rounded-full bg-accent text-accent-foreground shadow-md transition-colors duration-150 hover:bg-accent-strong ${
-            isMobile ? 'bottom-20 right-4 h-14 w-14 touch-target safe-bottom' : 'bottom-24 h-14 w-14'
+            isMobile ? 'note-insert-fab right-4 h-14 w-14' : 'bottom-24 h-14 w-14'
           }`}
           style={!isMobile ? { right: `calc(${rightSidebarOffset} + 24px)` } : undefined}
           title="Insert content block"
+          aria-label="Insert content block"
         >
           <Plus size={24} className="transition-transform group-hover:rotate-90" />
         </button>

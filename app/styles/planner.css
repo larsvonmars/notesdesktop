@@ -111,6 +111,27 @@
   color: var(--foreground);
 }
 
+/* Keep the planner's compact controls thumb-sized on touch hardware. */
+@media (pointer: coarse) {
+  .planner-shell .segmented-item {
+    min-height: 44px;
+  }
+}
+
+/* On a phone the overview is a two-column metric grid: the icon tile would
+   steal the label's width and push the actionable cards below the fold. */
+@media (max-width: 639px) {
+  .pl-stat {
+    padding: 0.75rem;
+  }
+  .pl-stat .pl-icon-tile {
+    display: none;
+  }
+  .pl-stat-value {
+    font-size: 1.5rem;
+  }
+}
+
 /* ---- Hover lift for clickable cards ----------------------------------- */
 
 .pl-lift {
@@ -413,6 +434,29 @@
 .planner-shell .pl-stagger > *:nth-child(4) { animation-delay: 120ms; }
 .planner-shell .pl-stagger > *:nth-child(5) { animation-delay: 160ms; }
 .planner-shell .pl-stagger > *:nth-child(6) { animation-delay: 200ms; }
+
+/* Horizontal strips that continue beyond the phone edge. */
+.pl-scroll-fade {
+  position: relative;
+  min-width: 0;
+}
+
+.pl-scroll-fade::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 30px;
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--surface-solid));
+}
+
+@media (min-width: 640px) {
+  .pl-scroll-fade::after {
+    display: none;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .pl-stat,

@@ -1,3 +1,5 @@
+import { DurableObject } from 'cloudflare:workers'
+
 const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions'
 
 // The app always talks to the newest DeepSeek Flash (V4.1) with thinking enabled.
@@ -42,16 +44,24 @@ function jsonResponse(body, status = 200, headers = {}) {
 }
 
 function getCorsHeaders(env, req) {
-  const allowedOrigin = env.ALLOWED_ORIGIN || ''
-  if (!allowedOrigin) return {}
+  // ALLOWED_ORIGIN accepts a comma-separated allowlist, or "*" to echo any
+  // origin. The API authenticates with a Supabase Bearer token rather than
+  // cookies, so a wildcard does not grant ambient authority.
+  const configured = (env.ALLOWED_ORIGIN || '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+  if (configured.length === 0) return {}
 
   const origin = req.headers.get('Origin') || ''
-  if (origin !== allowedOrigin) return {}
+  const allowAll = configured.includes('*')
+  if (!allowAll && !configured.includes(origin)) return {}
 
   return {
-    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Origin': allowAll ? '*' : origin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    Vary: 'Origin',
   }
 }
 
@@ -634,24 +644,20 @@ export default {
   },
 }
 
-export class RateLimiterDO {
-  constructor(state) {
-    this.state = state
-  }
-
+export class RateLimiterDO extends DurableObject {
   async check(input) {
     const requests = Number(input?.requests) > 0 ? Number(input.requests) : 40
     const windowMs = Number(input?.windowMs) > 0 ? Number(input.windowMs) : 60000
 
     const now = Date.now()
-    const existing = await this.state.storage.get('bucket')
+    const existing = await this.ctx.storage.get('bucket')
 
     if (!existing || existing.resetAt <= now) {
       const next = {
         count: 1,
         resetAt: now + windowMs,
       }
-      await this.state.storage.put('bucket', next, { expiration: Math.ceil(next.resetAt / 1000) + 60 })
+      await this.ctx.storage.put('bucket', next, { expiration: Math.ceil(next.resetAt / 1000) + 60 })
 
       return {
         allowed: true,
@@ -680,7 +686,7 @@ export class RateLimiterDO {
       resetAt: existing.resetAt,
     }
 
-    await this.state.storage.put('bucket', next, { expiration: Math.ceil(next.resetAt / 1000) + 60 })
+    await this.ctx.storage.put('bucket', next, { expiration: Math.ceil(next.resetAt / 1000) + 60 })
 
     return {
       allowed: true,

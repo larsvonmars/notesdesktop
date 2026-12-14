@@ -654,7 +654,7 @@ export default function CalendarView({
             Today
           </Button>
           <ToolbarDivider />
-          <h2 className="min-w-0 flex-1 truncate px-1 font-display text-sm font-semibold tracking-[-0.01em] text-foreground">
+          <h2 className="order-first w-full min-w-0 truncate px-1 font-display text-base font-semibold tracking-[-0.01em] text-foreground sm:order-none sm:w-auto sm:flex-1 sm:text-sm">
             {title}
           </h2>
 

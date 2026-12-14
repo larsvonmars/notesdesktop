@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import {
   CalendarDays,
   Check,
+  ChevronLeft,
   Circle,
   Clock3,
   FileText,
@@ -19,6 +20,8 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { useIsMobile } from '@/lib/useIsMobile'
+import { useBackHandler } from '@/lib/mobile/useBackHandler'
 import type { NoteSummary } from '@/lib/notes'
 import type { Project } from '@/lib/projects'
 import type { RecurrencePattern } from '@/lib/events'
@@ -95,14 +98,47 @@ export default function TaskDetailPanel({
   const [error, setError] = useState<string | null>(null)
 
   const panelRef = useRef<HTMLDivElement | null>(null)
+  const isPhone = useIsMobile()
+
+  useBackHandler(onClose)
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
+    const previousFocus = document.activeElement as HTMLElement | null
+    const bodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     panelRef.current?.focus({ preventScroll: true })
-    return () => document.removeEventListener('keydown', onKeyDown)
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const panel = panelRef.current
+      if (!panel) return
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getClientRects().length > 0)
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = bodyOverflow
+      previousFocus?.focus?.({ preventScroll: true })
+    }
   }, [onClose])
 
   const project = useMemo(
@@ -245,7 +281,12 @@ export default function TaskDetailPanel({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[55] flex items-start justify-end">
+    <div
+      data-app-overlay=""
+      className={`fixed inset-0 z-[55] flex ${
+        isPhone ? 'items-stretch' : 'items-start justify-end'
+      }`}
+    >
       <button
         type="button"
         aria-label="Close task detail"
@@ -258,43 +299,52 @@ export default function TaskDetailPanel({
         aria-modal="true"
         aria-label={task.title}
         tabIndex={-1}
-        className="glass-strong animate-rise-in relative z-10 m-3 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl shadow-glass-lg outline-none sm:m-4"
+        className={
+          isPhone
+            ? 'animate-rise-in relative z-10 flex h-full w-full flex-col overflow-hidden bg-surface-solid outline-none'
+            : 'glass-strong animate-rise-in relative z-10 m-3 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl shadow-glass-lg outline-none sm:m-4'
+        }
+        style={
+          isPhone
+            ? { paddingTop: 'var(--sat)', paddingBottom: 'var(--sab)' }
+            : undefined
+        }
       >
         <div
-          className="relative px-5 pb-4 pt-5"
+          className="relative px-4 pb-4 pt-4 sm:px-5 sm:pt-5"
           style={{ backgroundColor: `${task.color ?? PRIORITY_META[task.priority].color}12` }}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] ${STATUS_META[task.status].className}`}>
+                <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.08em] sm:text-[9px] ${STATUS_META[task.status].className}`}>
                   {STATUS_META[task.status].label}
                 </span>
-                <span className={`text-[10px] font-semibold ${PRIORITY_META[task.priority].className}`}>
+                <span className={`text-[11px] font-semibold sm:text-[10px] ${PRIORITY_META[task.priority].className}`}>
                   {PRIORITY_META[task.priority].label} priority
                 </span>
                 {task.is_recurring && (
-                  <span className="flex items-center gap-1 text-[10px] text-muted">
+                  <span className="flex items-center gap-1 text-[11px] text-muted sm:text-[10px]">
                     <Repeat size={10} />
                     Recurring
                   </span>
                 )}
               </div>
-              <h3 className="font-display text-lg font-semibold leading-tight tracking-[-0.01em] text-foreground">
+              <h3 className="font-display text-xl font-semibold leading-tight tracking-[-0.01em] text-foreground sm:text-lg">
                 {task.title}
               </h3>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-0.5">
               <button
                 type="button"
                 onClick={() => onToggleStar(task)}
                 aria-label={task.is_starred ? 'Unstar task' : 'Star task'}
-                className={`focus-ring flex h-8 w-8 items-center justify-center rounded-xl ${
+                className={`focus-ring flex h-11 w-11 items-center justify-center rounded-xl sm:h-8 sm:w-8 ${
                   task.is_starred ? 'text-amber-500' : 'text-muted hover:text-foreground'
                 }`}
               >
                 <Star
-                  size={15}
+                  size={17}
                   className={task.is_starred ? 'task-star-pop' : undefined}
                   fill={task.is_starred ? 'currentColor' : 'none'}
                 />
@@ -302,16 +352,16 @@ export default function TaskDetailPanel({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close task detail"
-                className="focus-ring flex h-8 w-8 items-center justify-center rounded-xl text-muted hover:bg-[var(--surface-hover)] hover:text-foreground"
+                aria-label={isPhone ? 'Back to tasks' : 'Close task detail'}
+                className="focus-ring flex h-11 w-11 items-center justify-center rounded-xl text-muted hover:bg-[var(--surface-hover)] hover:text-foreground sm:h-8 sm:w-8"
               >
-                <X size={15} />
+                {isPhone ? <ChevronLeft size={22} /> : <X size={15} />}
               </button>
             </div>
           </div>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 scroll-thin">
+        <div className="scroll-thin flex-1 space-y-5 overflow-y-auto px-4 py-4 pb-8 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -371,7 +421,7 @@ export default function TaskDetailPanel({
                   type="button"
                   onClick={() => void handleProgress(value)}
                   disabled={busy}
-                  className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                  className={`min-h-11 rounded-lg border px-3 text-[11px] font-semibold transition-colors disabled:opacity-50 sm:min-h-6 sm:px-2 sm:text-[10px] ${
                     (task.progress ?? 0) === value
                       ? 'border-accent bg-[var(--accent-light)] text-accent'
                       : 'border-[var(--border)] text-muted hover:text-foreground'
@@ -396,7 +446,9 @@ export default function TaskDetailPanel({
                       day: 'numeric',
                     })
                   : 'No date'}
-                <span className="ml-1 text-[10px] text-muted">({dueLabel(task)})</span>
+                {task.due_date ? (
+                  <span className="ml-1 text-[10px] text-muted">({dueLabel(task)})</span>
+                ) : null}
               </p>
             </div>
             <div className="rounded-xl bg-[var(--surface-sunken)] p-2.5">
@@ -492,16 +544,24 @@ export default function TaskDetailPanel({
                       type="button"
                       onClick={() => void handleToggleSubtask(subtask)}
                       aria-label={subtask.is_completed ? 'Mark incomplete' : 'Mark complete'}
-                      className={`focus-ring flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                        subtask.is_completed
-                          ? 'border-accent bg-accent text-accent-foreground'
-                          : 'border-[var(--border-strong)] text-transparent hover:border-accent'
-                      }`}
+                      className="focus-ring -m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
                     >
-                      {subtask.is_completed ? <Check size={9} className="task-check-pop" /> : <Circle size={7} />}
+                      <span
+                        className={`flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
+                          subtask.is_completed
+                            ? 'border-accent bg-accent text-accent-foreground'
+                            : 'border-[var(--border-strong)] text-transparent hover:border-accent'
+                        }`}
+                      >
+                        {subtask.is_completed ? (
+                          <Check size={10} className="task-check-pop" />
+                        ) : (
+                          <Circle size={8} />
+                        )}
+                      </span>
                     </button>
                     <span
-                      className={`min-w-0 flex-1 truncate text-[12px] ${
+                      className={`min-w-0 flex-1 truncate text-[13px] sm:text-[12px] ${
                         subtask.is_completed ? 'text-muted line-through' : 'text-foreground'
                       }`}
                     >
@@ -511,9 +571,9 @@ export default function TaskDetailPanel({
                       type="button"
                       onClick={() => void handleDeleteSubtask(subtask)}
                       aria-label="Delete subtask"
-                      className="focus-ring flex h-6 w-6 items-center justify-center rounded-md text-muted opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                      className="focus-ring flex h-11 w-11 items-center justify-center rounded-md text-muted transition-opacity hover:text-danger sm:h-6 sm:w-6 sm:opacity-0 sm:group-hover:opacity-100"
                     >
-                      <Trash2 size={11} />
+                      <Trash2 size={14} className="sm:h-3 sm:w-3" />
                     </button>
                   </li>
                 ))}
@@ -531,7 +591,7 @@ export default function TaskDetailPanel({
                   }
                 }}
                 placeholder="Add a subtask…"
-                className="glass-input h-8 flex-1 px-2.5 text-[12px]"
+                className="glass-input h-11 flex-1 px-2.5 text-[14px] sm:h-8 sm:text-[12px]"
               />
               <Button
                 type="button"

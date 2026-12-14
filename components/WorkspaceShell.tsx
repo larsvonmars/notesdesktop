@@ -64,18 +64,28 @@ import CommandPalette from '@/components/CommandPalette'
 import OfflineStatusIndicator from '@/components/OfflineStatusIndicator'
 import Navigator from '@/components/shell/Navigator'
 import NoteListPane from '@/components/shell/NoteListPane'
+import ChatLibraryPane from '@/components/shell/ChatLibraryPane'
+import PlannerLibraryPane from '@/components/shell/PlannerLibraryPane'
 import MobileTabBar from '@/components/shell/MobileTabBar'
 import { useSignOut } from '@/components/auth/useSignOut'
 import { readAuthTransition } from '@/lib/auth-transition'
 import ShellBackground from '@/components/shell/ShellBackground'
 import EmptyEditorPane from '@/components/shell/EmptyEditorPane'
-import type { NoteListDensity, NoteListSort } from '@/components/shell/types'
+import type {
+  ChatSessionsSnapshot,
+  NoteListDensity,
+  NoteListSort,
+  PlannerLibraryScope,
+  PlannerLibrarySnapshot,
+  PlannerScopeRequest,
+} from '@/components/shell/types'
 import { useNavHistory, type NavLocation } from '@/lib/navigation/nav-history'
 import type { WorkspaceView } from '@/lib/workspace/types'
 import { ALL_VIEW_NAVIGATION } from '@/lib/workspace/view-navigation'
 import { subscribeToConflicts, subscribeToDataChanges } from '@/lib/offline/events'
 import { shouldAdoptExternalNote } from '@/lib/workspace/noteRefresh'
 import { installOfflineSync } from '@/lib/offline/sync'
+import { useBackHandler } from '@/lib/mobile/useBackHandler'
 
 type NoteCreationContext = {
   folderArg?: string | null
@@ -278,6 +288,16 @@ function WorkspaceContent() {
   const [chatFocus, setChatFocus] = useState<ChatFocusContext | null>(null)
   const [chatInitialPrompt, setChatInitialPrompt] = useState<string | null>(null)
   const [chatInitialDraft, setChatInitialDraft] = useState<string | null>(null)
+  /** Conversation history published by ChatView for the navigator's chat library. */
+  const [chatSessions, setChatSessions] = useState<ChatSessionsSnapshot | null>(null)
+  /** One-shot navigator → chat commands, consumed by ChatView. */
+  const [chatOpenConversationId, setChatOpenConversationId] = useState<string | null>(null)
+  const [chatDeleteConversationId, setChatDeleteConversationId] = useState<string | null>(null)
+  /** Planner counts + active scope published by TasksView for the navigator. */
+  const [plannerLibrary, setPlannerLibrary] = useState<PlannerLibrarySnapshot | null>(null)
+  const [plannerScopeRequest, setPlannerScopeRequest] = useState<PlannerScopeRequest | null>(null)
+  const [plannerRetrySignal, setPlannerRetrySignal] = useState(0)
+  const plannerScopeNonceRef = useRef(0)
   const [workspaceNavOpen, setWorkspaceNavOpen] = useState(false)
   /**
    * Desktop navigator content: the note list (default) or the places tree used
@@ -804,6 +824,50 @@ function WorkspaceContent() {
     recordNav({ view: 'chat', folderId: null, projectId: null, noteId: null })
   }, [recordNav])
 
+  // ── Navigator libraries ─────────────────────────────────────────────
+  // Chat and Planner keep their state in their own views; the navigator only
+  // renders it and sends one-shot requests back. No second data source.
+  const handleSelectChatConversation = useCallback((id: string) => {
+    setChatOpenConversationId(id)
+    setWorkspaceNavOpen(false)
+  }, [])
+
+  const handleDeleteChatConversation = useCallback((id: string) => {
+    setChatDeleteConversationId(id)
+  }, [])
+
+  const clearChatOpenConversation = useCallback(() => setChatOpenConversationId(null), [])
+  const clearChatDeleteConversation = useCallback(() => setChatDeleteConversationId(null), [])
+  const clearPlannerScopeRequest = useCallback(() => setPlannerScopeRequest(null), [])
+
+  /** Ground the conversation in a note picked from the chat library. */
+  const handleUseChatContext = useCallback((note: NoteSummary) => {
+    setChatFocus({
+      noteId: note.id,
+      noteTitle: note.title?.trim() ? note.title : 'Untitled',
+      noteType: note.note_type,
+    })
+    setWorkspaceNavOpen(false)
+  }, [])
+
+  const handleOpenChatLibrary = useCallback(() => {
+    if (isMobile) {
+      setWorkspaceNavOpen(true)
+      return
+    }
+    setSidebarCollapsed(false)
+  }, [isMobile])
+
+  const handleSelectPlannerScope = useCallback((scope: PlannerLibraryScope) => {
+    plannerScopeNonceRef.current += 1
+    setPlannerScopeRequest({ scope, nonce: plannerScopeNonceRef.current })
+    setWorkspaceNavOpen(false)
+  }, [])
+
+  const handleRetryPlanner = useCallback(() => {
+    setPlannerRetrySignal((value) => value + 1)
+  }, [])
+
   const handleNewPlannerTask = useCallback(() => {
     setPlannerStartSection(null)
     setActiveView('tasks')
@@ -893,6 +957,13 @@ function WorkspaceContent() {
 
   useEffect(() => {
     if (activeView === 'chat') setHasOpenedChat(true)
+  }, [activeView])
+
+  // The planner unmounts and reloads on every visit, so a stale snapshot would
+  // flash old counts. Drop it when leaving; the next visit starts from a
+  // skeleton until TasksView publishes fresh data.
+  useEffect(() => {
+    if (activeView !== 'tasks') setPlannerLibrary(null)
   }, [activeView])
 
   // Learn's "streak reminder" setting finally has a visible effect: once a day,
@@ -1230,6 +1301,22 @@ function WorkspaceContent() {
     setSelectedNote(null)
   }, [flushPendingEditorSave])
 
+  // Android system back: close the open note, then return to Home. Overlays
+  // (drawer, sheets, dialogs) register later and therefore win first.
+  useBackHandler(
+    () => {
+      if (activeView === 'notes' && (isCreatingNew || selectedNote !== null)) {
+        void handleCloseEditor()
+        return true
+      }
+      if (activeView !== 'welcome') {
+        switchWorkspaceView('welcome')
+        return true
+      }
+      return false
+    },
+  )
+
   const getCurrentFolderName = (): string | undefined => {
     if (selectedFolderId === null) return undefined
     const folder = folders.find((f) => f.id === selectedFolderId)
@@ -1380,6 +1467,11 @@ function WorkspaceContent() {
         .slice(0, 5),
     [allNotes]
   )
+  /** Whole workspace, archived-project content removed (chat's note picker). */
+  const visibleAllNotes = useMemo(
+    () => filterOutArchivedContent(allNotes),
+    [allNotes, filterOutArchivedContent]
+  )
 
   if (loading) {
     return (
@@ -1478,6 +1570,7 @@ function WorkspaceContent() {
           mindmapTemplateId={selectedMindmapTemplateId}
           onSave={handleSaveNote}
           onCancel={handleCancel}
+          onBack={isMobile ? () => { void handleCloseEditor() } : undefined}
           onDelete={selectedNote ? handleDeleteNote : undefined}
           onAskAI={handleAskAIFromSelection}
           onDirtyChange={handleEditorDirtyChange}
@@ -1645,6 +1738,43 @@ function WorkspaceContent() {
     />
   )
 
+  // Chat and Planner swap the navigator's library for their own instead of
+  // showing an unrelated note list. Both receive the same workspace data the
+  // notes library uses, so every view shares one source of truth.
+  const chatLibraryPane = (
+    <ChatLibraryPane
+      sessions={chatSessions}
+      notes={visibleAllNotes}
+      notesLoading={isLoadingAllNotes}
+      folders={folders}
+      projects={projects}
+      context={chatFocus}
+      onSelectConversation={handleSelectChatConversation}
+      onDeleteConversation={handleDeleteChatConversation}
+      onUseNoteContext={handleUseChatContext}
+      onOpenNotes={() => switchWorkspaceView('notes')}
+    />
+  )
+
+  const plannerLibraryPane = (
+    <PlannerLibraryPane
+      data={plannerLibrary}
+      onSelectScope={handleSelectPlannerScope}
+      onCreateProject={handleCreateProject}
+      onRetry={handleRetryPlanner}
+    />
+  )
+
+  // The navigator shows the library of the workspace you are in. Notes and the
+  // remaining workspaces keep the note library / Places; Chat and Planner own
+  // their own panes instead of showing an unrelated note list.
+  const navigatorLibrary = (() => {
+    if (activeView === 'chat') return chatLibraryPane
+    if (activeView === 'tasks') return plannerLibraryPane
+    if (isMobile) return libraryTree
+    return libraryMode === 'places' ? placesPane : noteLibraryPane
+  })()
+
   return (
     <div
       className="workspace-shell-root relative flex h-[100dvh] min-h-screen w-full overflow-hidden text-foreground"
@@ -1674,22 +1804,34 @@ function WorkspaceContent() {
         onBack={goBack}
         onForward={goForward}
         onNavigate={switchWorkspaceView}
-        onOpenSearch={() => setCommandPaletteOpen(true)}
+        onOpenSearch={() => {
+          setWorkspaceNavOpen(false)
+          setCommandPaletteOpen(true)
+        }}
         onToggleCollapsed={() => setSidebarCollapsed((prev) => !prev)}
         onCloseMobileNav={() => setWorkspaceNavOpen(false)}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenShortcuts={() => setShowShortcuts(true)}
-        onOpenArchive={() => setShowArchiveModal(true)}
+        onOpenSettings={() => {
+          setWorkspaceNavOpen(false)
+          setShowSettings(true)
+        }}
+        onOpenShortcuts={() => {
+          setWorkspaceNavOpen(false)
+          setShowShortcuts(true)
+        }}
+        onOpenArchive={() => {
+          setWorkspaceNavOpen(false)
+          setShowArchiveModal(true)
+        }}
         onSignOut={() => { void handleSignOut() }}
         learnBadge={learnBadge}
         onMobileTouchStart={beginCloseSwipe}
         onMobileTouchEnd={endCloseSwipe}
       >
-        {isMobile ? libraryTree : libraryMode === 'places' ? placesPane : noteLibraryPane}
+        {navigatorLibrary}
       </Navigator>
 
       {/* Content column — no global toolbar: each view owns its page header. */}
-      <div className="workspace-shell__content relative z-10 flex h-full min-w-0 flex-1 flex-col pb-[calc(var(--mobile-bar-height)+var(--sab))] md:pb-0">
+      <div className="workspace-shell__content relative z-10 flex h-full min-w-0 flex-1 flex-col">
 
         <main id="main-content" className="relative min-h-0 flex-1 overflow-hidden">
           {activeView === 'welcome' && (
@@ -1757,6 +1899,10 @@ function WorkspaceContent() {
                 focusEventId={plannerFocusEventRequest?.eventId ?? null}
                 onFocusEventConsumed={() => setPlannerFocusEventRequest(null)}
                 onSectionChange={setPlannerSection}
+                onLibraryChange={setPlannerLibrary}
+                scopeRequest={plannerScopeRequest}
+                onScopeRequestConsumed={clearPlannerScopeRequest}
+                retrySignal={plannerRetrySignal}
                 onSelectNote={(note) => {
                   void handleSelectNote(note)
                   setActiveView('notes')
@@ -1795,6 +1941,12 @@ function WorkspaceContent() {
                 onInitialDraftConsumed={clearChatInitialDraft}
                 onClearFocus={clearChatFocus}
                 onOpenToolTarget={handleOpenChatToolTarget}
+                onSessionsChange={setChatSessions}
+                openConversationId={chatOpenConversationId}
+                onOpenConversationConsumed={clearChatOpenConversation}
+                deleteConversationId={chatDeleteConversationId}
+                onDeleteConversationConsumed={clearChatDeleteConversation}
+                onOpenLibrary={handleOpenChatLibrary}
               />
             </div>
           )}
@@ -1824,6 +1976,7 @@ function WorkspaceContent() {
                       onDensityChange={setNoteDensity}
                       onSelectNote={handleSelectNote}
                       onNewNote={() => handleNewNote()}
+                      onOpenSearch={() => setCommandPaletteOpen(true)}
                       onOpenProjectOverview={
                         currentProject ? () => openProjectDashboard(currentProject.id) : undefined
                       }
@@ -1875,6 +2028,7 @@ function WorkspaceContent() {
       <MobileTabBar
         activeView={activeView}
         className="workspace-shell__mobile-bar"
+        learnBadge={learnBadge}
         onNavigate={(view) => {
           // On a phone, tapping "Notes" while a note is open returns to the list
           // instead of leaving the user stranded inside the editor.

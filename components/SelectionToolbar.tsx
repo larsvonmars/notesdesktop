@@ -18,11 +18,18 @@ import {
   ChevronDown,
   Copy,
   Eraser,
+  FileText,
+  GraduationCap,
+  Languages,
+  Lightbulb,
+  ListChecks,
+  MessageCircle,
   MoreHorizontal,
   Sparkles,
   Undo,
   Redo,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { RichTextCommand } from './RichTextEditor'
 import { SELECTION_AI_ACTIONS, type SelectionAIActionId } from '@/lib/chat/selection-actions'
 import { useIsMobile } from '@/lib/useIsMobile'
@@ -117,6 +124,17 @@ const TEXT_CASE_OPTIONS = [
   { command: 'case:upper' as RichTextCommand, label: 'UPPERCASE', sample: 'AA' },
   { command: 'case:lower' as RichTextCommand, label: 'lowercase', sample: 'aa' },
 ] as const
+
+/** Icons for the selection AI menu (the data layer only carries ids). */
+const AI_ACTION_ICONS: Record<string, LucideIcon> = {
+  summarise: FileText,
+  improve: Sparkles,
+  explain: Lightbulb,
+  translate: Languages,
+  flashcards: GraduationCap,
+  tasks: ListChecks,
+  ask: MessageCircle,
+}
 
 /**
  * Convert a display shortcut such as "⌘/Ctrl+⇧+X" into the two combos that
@@ -420,13 +438,11 @@ const SelectionToolbar = forwardRef<HTMLDivElement | null, SelectionToolbarProps
         aria-label="Text formatting"
         aria-orientation="horizontal"
         className={`selection-toolbar-in glass-strong fixed z-50 flex flex-col p-1 ${
-          showMore ? 'rounded-2xl' : 'rounded-full'
-        }`}
+          docked ? 'selection-toolbar-docked' : ''
+        } ${showMore ? 'rounded-2xl' : 'rounded-full'}`}
         style={
           docked
             ? {
-                bottom:
-                  'calc(var(--mobile-bar-height, 60px) + env(safe-area-inset-bottom, 0px) + 10px)',
                 left: 0,
                 right: 0,
                 marginLeft: 'auto',
@@ -484,23 +500,28 @@ const SelectionToolbar = forwardRef<HTMLDivElement | null, SelectionToolbarProps
                     style={{ maxHeight: 'min(340px, 50vh)', maxWidth: 'calc(100vw - 24px)' }}
                     onMouseDown={(e) => e.preventDefault()}
                   >
-                    {SELECTION_AI_ACTIONS.map((action) => (
+                    {SELECTION_AI_ACTIONS.map((action) => {
+                      const ActionIcon = AI_ACTION_ICONS[action.id] ?? Sparkles
+                      return (
                       <button
                         key={action.id}
                         type="button"
                         role="menuitem"
                         onClick={() => runAiAction(action.id)}
-                        className="focus-ring flex w-full items-start gap-2 rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-surface-hover"
+                        className="focus-ring flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-surface-hover"
                       >
-                        <span className="mt-px shrink-0 text-[13px]" aria-hidden="true">
-                          {action.emoji}
-                        </span>
+                        <ActionIcon
+                          size={15}
+                          className="mt-0.5 shrink-0 text-accent"
+                          aria-hidden="true"
+                        />
                         <span className="min-w-0">
                           <span className="block text-[13px] font-medium text-foreground">{action.label}</span>
                           <span className="block text-[10.5px] leading-snug text-muted">{action.description}</span>
                         </span>
                       </button>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </div>

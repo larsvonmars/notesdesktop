@@ -88,7 +88,7 @@ export default function NewProjectModal({ isOpen, onClose, onCreate }: NewProjec
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Research, Client work, Travel plans"
+          placeholder="e.g. Research, Client work"
           className="glass-input h-11 w-full rounded-xl px-3.5 text-sm text-foreground placeholder:text-muted"
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -102,7 +102,7 @@ export default function NewProjectModal({ isOpen, onClose, onCreate }: NewProjec
           <span className="mb-2.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-muted">
             Color
           </span>
-          <div className="grid grid-cols-6 gap-2.5 sm:grid-cols-9">
+          <div className="grid grid-cols-5 gap-2 sm:grid-cols-9 sm:gap-2.5">
             {PROJECT_COLOR_PRESETS.map((preset) => {
               const isSelected = color === preset
               return (
@@ -112,7 +112,7 @@ export default function NewProjectModal({ isOpen, onClose, onCreate }: NewProjec
                   onClick={() => setColor(preset)}
                   aria-label={`Project color ${preset}`}
                   aria-pressed={isSelected}
-                  className={`focus-ring flex h-8 w-8 items-center justify-center justify-self-center rounded-full transition-transform duration-150 hover:scale-110 ${
+                  className={`project-color-swatch focus-ring flex h-10 w-10 items-center justify-center justify-self-center rounded-full transition-transform duration-150 hover:scale-110 sm:h-8 sm:w-8 ${
                     isSelected
                       ? 'ring-2 ring-accent ring-offset-2 ring-offset-[var(--surface-solid)]'
                       : ''

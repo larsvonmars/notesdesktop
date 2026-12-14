@@ -368,6 +368,7 @@ export default function ProjectsView({
             icon={Layers}
             title="Projects"
             subtitle="Only projects with tasks assigned — expand one to see its tasks."
+            stackOnMobile
             actions={
               <>
                 <span className="rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-semibold tabular-nums text-muted">
@@ -630,7 +631,7 @@ export default function ProjectsView({
                       }
                       if (event.key === 'Escape') setEditingListId(null)
                     }}
-                    className="glass-input h-6 flex-1 px-1.5 text-[11px]"
+                    className="glass-input h-11 flex-1 px-1.5 text-[13px] lg:h-6 lg:text-[11px]"
                   />
                 ) : (
                   <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
@@ -647,9 +648,9 @@ export default function ProjectsView({
                     setEditingListName(list.name)
                   }}
                   aria-label={`Rename ${list.name}`}
-                  className="focus-ring flex h-6 w-6 items-center justify-center rounded-md text-muted opacity-0 hover:text-foreground group-hover:opacity-100"
+                  className="focus-ring flex h-11 w-11 items-center justify-center rounded-md text-muted opacity-100 hover:text-foreground lg:h-6 lg:w-6 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
                 >
-                  <Pencil size={10} />
+                  <Pencil size={14} className="lg:h-2.5 lg:w-2.5" />
                 </button>
                 <button
                   type="button"
@@ -657,13 +658,17 @@ export default function ProjectsView({
                   aria-label={
                     confirmListDelete === list.id ? 'Confirm delete list' : `Delete ${list.name}`
                   }
-                  className={`focus-ring flex h-6 w-6 items-center justify-center rounded-md ${
+                  className={`focus-ring flex h-11 w-11 items-center justify-center rounded-md ${
                     confirmListDelete === list.id
                       ? 'bg-[var(--danger-light)] text-danger'
-                      : 'text-muted opacity-0 hover:text-danger group-hover:opacity-100'
+                      : 'text-muted opacity-100 hover:text-danger lg:h-6 lg:w-6 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100'
                   }`}
                 >
-                  {confirmListDelete === list.id ? <Check size={10} /> : <Trash2 size={10} />}
+                  {confirmListDelete === list.id ? (
+                    <Check size={14} className="lg:h-2.5 lg:w-2.5" />
+                  ) : (
+                    <Trash2 size={14} className="lg:h-2.5 lg:w-2.5" />
+                  )}
                 </button>
               </li>
             ))}
@@ -720,13 +725,17 @@ function ProjectTaskRow({
           type="button"
           onClick={onToggleComplete}
           aria-label={done ? `Reopen ${task.title}` : `Complete ${task.title}`}
-          className={`focus-ring mt-0.5 flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-full border transition-all ${
-            done
-              ? 'border-accent bg-accent text-accent-foreground'
-              : 'border-[var(--border-strong)] text-transparent hover:scale-110 hover:border-accent hover:bg-[var(--accent-light)] hover:text-accent'
-          }`}
+          className="focus-ring -m-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
         >
-          {done ? <Check size={11} className="task-check-pop" /> : <Circle size={9} />}
+          <span
+            className={`flex h-[22px] w-[22px] items-center justify-center rounded-full border transition-all sm:h-[19px] sm:w-[19px] ${
+              done
+                ? 'border-accent bg-accent text-accent-foreground'
+                : 'border-[var(--border-strong)] text-transparent hover:scale-105 hover:border-accent hover:bg-[var(--accent-light)] hover:text-accent'
+            }`}
+          >
+            {done ? <Check size={12} className="task-check-pop" /> : <Circle size={9} />}
+          </span>
         </button>
 
         <div className="min-w-0 flex-1">
@@ -734,7 +743,7 @@ function ProjectTaskRow({
             <button
               type="button"
               onClick={onOpen}
-              className="focus-ring block min-w-0 flex-1 rounded-md text-left"
+              className="focus-ring block min-h-[44px] min-w-0 flex-1 rounded-md text-left"
             >
               <span
                 className={`block text-[12.5px] font-medium leading-snug transition-colors duration-200 ${
@@ -801,17 +810,17 @@ function ProjectTaskRow({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center opacity-70 transition-opacity group-hover/row:opacity-100">
+        <div className="flex shrink-0 items-center opacity-100 transition-opacity sm:opacity-70 sm:group-hover/row:opacity-100">
           <button
             type="button"
             onClick={onToggleStar}
             aria-label={task.is_starred ? `Unstar ${task.title}` : `Star ${task.title}`}
-            className={`focus-ring flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-active)] ${
+            className={`focus-ring flex h-11 w-11 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-active)] ${
               task.is_starred ? 'text-amber-500 opacity-100' : 'text-muted'
             }`}
           >
             <Star
-              size={12}
+              size={15}
               className={task.is_starred ? 'task-star-pop' : undefined}
               fill={task.is_starred ? 'currentColor' : 'none'}
             />
@@ -820,7 +829,7 @@ function ProjectTaskRow({
             type="button"
             onClick={onEdit}
             aria-label={`Edit ${task.title}`}
-            className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-[var(--surface-active)] hover:text-foreground"
+            className="focus-ring hidden h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-[var(--surface-active)] hover:text-foreground sm:flex"
           >
             <Pencil size={12} />
           </button>
@@ -830,7 +839,7 @@ function ProjectTaskRow({
                 type="button"
                 onClick={onDelete}
                 aria-label={`Confirm deleting ${task.title}`}
-                className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--danger-light)] text-danger"
+                className="focus-ring hidden h-11 w-11 items-center justify-center rounded-lg bg-[var(--danger-light)] text-danger sm:flex"
               >
                 <Check size={12} />
               </button>
@@ -838,7 +847,7 @@ function ProjectTaskRow({
                 type="button"
                 onClick={onCancelDelete}
                 aria-label="Cancel delete"
-                className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-[var(--surface-active)] hover:text-foreground"
+                className="focus-ring hidden h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-[var(--surface-active)] hover:text-foreground sm:flex"
               >
                 <X size={12} />
               </button>
@@ -848,7 +857,7 @@ function ProjectTaskRow({
               type="button"
               onClick={onDelete}
               aria-label={`Delete ${task.title}`}
-              className="focus-ring flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-[var(--surface-active)] hover:text-danger"
+              className="focus-ring hidden h-11 w-11 items-center justify-center rounded-lg text-muted hover:bg-[var(--surface-active)] hover:text-danger sm:flex"
             >
               <Trash2 size={12} />
             </button>

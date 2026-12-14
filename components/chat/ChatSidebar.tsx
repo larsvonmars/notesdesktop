@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useBackHandler } from '@/lib/mobile/useBackHandler'
 import {
   ChevronsLeft,
   ChevronsRight,
@@ -35,9 +36,12 @@ interface ChatSidebarContentProps extends Omit<ChatSidebarProps, 'className'> {
 const RAIL_LIMIT = 8
 
 /**
- * Chat history surfaces. `ChatSidebarDrawer` is the slide-over opened from the
- * chat header; the standalone `ChatSidebar` column is kept for reuse but is no
- * longer mounted by the chat view.
+ * Chat history surfaces kept for reuse.
+ *
+ * Chat history now lives in the navigator's chat library
+ * (`components/shell/ChatLibraryPane.tsx`), which works with the desktop pane
+ * and the phone drawer alike. `ChatView` no longer mounts these components; the
+ * standalone column and the slide-over remain available for other surfaces.
  */
 export default function ChatSidebar({
   collapsed = false,
@@ -220,7 +224,7 @@ function CollapsedRail({
   )
 }
 
-/** Right-hand slide-over used below the desktop sidebar breakpoint. */
+/** Right-hand slide-over kept for reuse; the navigator's chat library replaced it. */
 export function ChatSidebarDrawer({
   open,
   onClose,
@@ -233,6 +237,8 @@ export function ChatSidebarDrawer({
   usePortal?: boolean
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null)
+
+  useBackHandler(onClose, open)
 
   useEffect(() => {
     if (!open) return

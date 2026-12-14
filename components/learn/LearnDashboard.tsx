@@ -7,7 +7,6 @@ import {
   BookOpen,
   Flame,
   Moon,
-  Plus,
   Sparkles,
   Sun,
   Sunrise,
@@ -134,25 +133,11 @@ export function LearnDashboard({
             <GreetingIcon size={15} className="text-accent" />
             {greeting.text}
           </div>
-          <h1 className="mt-1 font-display text-3xl font-semibold tracking-[-0.02em] text-foreground">
-            Your learning dashboard
-          </h1>
           <p className="mt-1.5 text-sm text-muted">
             {stats?.streak && stats.streak > 1
               ? `You're on a ${stats.streak}-day streak. Keep it alive!`
               : 'Build a streak by studying a little every day.'}
           </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            icon={Plus}
-            onClick={onCreateDeck}
-          >
-            New deck
-          </Button>
         </div>
       </div>
 
@@ -298,16 +283,6 @@ export function LearnDashboard({
             Decks group flashcards by topic. Create one and start learning with
             eight study modes.
           </p>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            icon={Plus}
-            onClick={onCreateDeck}
-            className="mt-4"
-          >
-            New deck
-          </Button>
         </div>
       )}
 

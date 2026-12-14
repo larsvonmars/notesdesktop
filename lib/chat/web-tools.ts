@@ -1,4 +1,4 @@
-import { getWebAIEndpoint, getWebAuthHeader, isTauriRuntime } from '@/lib/ai'
+import { getWebAIEndpoint, getWebAuthHeader, shouldUseProxyTransport } from '@/lib/ai'
 
 interface SearchResult {
   title?: string
@@ -24,7 +24,7 @@ async function requestDeepSeekTool<T>(
   payload: Record<string, unknown>,
 ): Promise<T> {
   let response: Response
-  if (isTauriRuntime()) {
+  if (!shouldUseProxyTransport()) {
     const { invoke } = await import('@tauri-apps/api/core')
     return invoke<T>(tool === 'search' ? 'ai_search' : 'ai_fetch', { payload })
   }

@@ -12,6 +12,7 @@ import {
   Plus,
   Rows2,
   Rows3,
+  Search,
   X,
 } from 'lucide-react'
 import type { NoteSummary } from '@/lib/notes'
@@ -49,6 +50,8 @@ export interface NoteListPaneProps {
   onDensityChange?: (density: NoteListDensity) => void
   onSelectNote: (note: NoteSummary) => void
   onNewNote?: () => void
+  /** Opens workspace-wide search from the list header (phones). */
+  onOpenSearch?: () => void
   /** When the scope is a project, opens its dashboard. */
   onOpenProjectOverview?: () => void
   /** Scope-specific empty-state copy (e.g. "This folder is empty"). */
@@ -96,6 +99,7 @@ export default function NoteListPane({
   onDensityChange,
   onSelectNote,
   onNewNote,
+  onOpenSearch,
   onOpenProjectOverview,
   emptyHint,
   onClose,
@@ -233,11 +237,22 @@ export default function NoteListPane({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {onOpenSearch ? (
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              className="glass-btn-ghost focus-ring h-10 w-10"
+              aria-label="Search all notes"
+              title="Search all notes"
+            >
+              <Search className="h-[17px] w-[17px]" aria-hidden="true" />
+            </button>
+          ) : null}
           {!embedded && onOpenProjectOverview ? (
             <button
               type="button"
               onClick={onOpenProjectOverview}
-              className="glass-btn-ghost focus-ring h-8 w-8"
+              className="glass-btn-ghost focus-ring h-10 w-10"
               aria-label="Open project overview"
               title="Project overview"
             >
@@ -248,11 +263,11 @@ export default function NoteListPane({
             <button
               type="button"
               onClick={onNewNote}
-              className="glass-btn-ghost focus-ring h-8 w-8"
+              className="glass-btn-ghost focus-ring h-10 w-10"
               aria-label={`New note (${formatModShortcut('N')})`}
               title={`New note (${formatModShortcut('N')})`}
             >
-              <Plus className="h-[17px] w-[17px]" aria-hidden="true" />
+              <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           ) : null}
 
@@ -262,7 +277,7 @@ export default function NoteListPane({
               type="button"
               data-note-list-trigger="sort"
               onClick={() => setSortOpen((open) => !open)}
-              className="glass-btn-ghost focus-ring h-8 w-8"
+              className="glass-btn-ghost focus-ring h-10 w-10"
               aria-label={`Sort notes: ${activeSortOption.label}`}
               aria-haspopup="menu"
               aria-expanded={sortOpen}
@@ -331,7 +346,7 @@ export default function NoteListPane({
             <button
               type="button"
               onClick={toggleDensity}
-              className="glass-btn-ghost focus-ring h-8 w-8"
+              className="glass-btn-ghost focus-ring touch-hide h-10 w-10"
               aria-label={
                 compact
                   ? 'Switch to comfortable list density'
@@ -352,11 +367,11 @@ export default function NoteListPane({
             <button
               type="button"
               onClick={onClose}
-              className="glass-btn-ghost focus-ring h-8 w-8 md:hidden"
+              className="glass-btn-ghost focus-ring h-10 w-10 md:hidden"
               aria-label="Close note list"
               title="Close note list"
             >
-              <X className="h-[17px] w-[17px]" aria-hidden="true" />
+              <X className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           ) : null}
         </div>
@@ -414,7 +429,7 @@ export default function NoteListPane({
         <div
           ref={listRef}
           onKeyDown={handleListKeyDown}
-          className="min-h-0 flex-1 overflow-y-auto scroll-thin px-2 pb-24 pt-1 md:pb-6"
+          className="min-h-0 flex-1 overflow-y-auto scroll-thin px-2 pb-6 pt-1"
         >
           {groups.map((group) => (
             <section key={group.id} aria-labelledby={`note-group-${group.id}`}>

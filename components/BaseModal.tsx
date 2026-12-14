@@ -1,7 +1,10 @@
 'use client'
 
-import { useEffect, useCallback, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useCallback, useId, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import ModalCloseButton from './ModalCloseButton'
+import { useIsMobile } from '@/lib/useIsMobile'
+import { useBackHandler } from '@/lib/mobile/useBackHandler'
 
 type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl' | '5xl' | 'full'
 
@@ -69,6 +72,17 @@ export default function BaseModal({
 }: BaseModalProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const isPhone = useIsMobile()
+  // Portals only exist after mount, so the server and the first client render
+  // produce identical markup (and static tests can inspect the dialog).
+  const [mounted, setMounted] = useState(false)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  // Android's back gesture closes the dialog it is looking at.
+  useBackHandler(onClose, isOpen && !asView)
 
   // Escape key handler
   useEffect(() => {
@@ -165,16 +179,21 @@ export default function BaseModal({
     )
   }
 
+  // Portal out of the content column: otherwise every dialog would be trapped
+  // beneath the mobile tab bar by the shell's stacking context.
   // Entrance choreography comes from the shared stylesheet: .animate-fade-in
-  // for the scrim and .animate-rise-in for the zoom variant.
+  // for the scrim and .animate-rise-in for the zoom variant. Phones get a
+  // bottom sheet instead of a floating window.
   const backdropEnter = animation === 'none' ? '' : 'animate-fade-in'
   const cardEnter =
     animation === 'none' ? '' : animation === 'zoom' ? 'animate-rise-in' : 'animate-fade-in'
 
-  return (
+  const dialog = (
     <div
+      data-app-overlay=""
       className={[
-        'fixed inset-0 flex items-center justify-center p-3 sm:p-6',
+        'fixed inset-0 flex justify-center',
+        isPhone ? 'items-end p-0' : 'items-center p-3 sm:p-6',
         'bg-[rgb(18_20_16_/0.45)] dark:bg-[rgb(0_0_0_/0.6)]',
         backdropBlur ? 'backdrop-blur-sm' : '',
         backdropEnter,
@@ -192,16 +211,20 @@ export default function BaseModal({
           'flex w-full flex-col overflow-hidden rounded-xl border border-border bg-surface-solid shadow-lg',
           'focus:outline-none',
           SIZE_MAP[size],
-          cardEnter,
+          isPhone ? 'modal-sheet' : cardEnter,
           className,
         ].join(' ')}
-        style={{ maxHeight }}
+        style={{ maxHeight: isPhone ? 'calc(100dvh - var(--sat) - 12px)' : maxHeight }}
         onClick={(e) => e.stopPropagation()}
       >
         {children}
       </div>
     </div>
   )
+
+  return mounted && typeof document !== 'undefined'
+    ? createPortal(dialog, document.body)
+    : dialog
 }
 
 /* ─── Sub-components for consistent structure ───────────────────────── */
@@ -227,6 +250,7 @@ export function ModalHeader({
 
   return (
     <div
+      data-modal-header=""
       className={[
         'flex shrink-0 items-center justify-between gap-3 px-5 py-4 sm:px-6',
         'border-b border-border',
@@ -271,6 +295,7 @@ interface ModalFooterProps {
 export function ModalFooter({ children, className = '' }: ModalFooterProps) {
   return (
     <div
+      data-modal-footer=""
       className={[
         'shrink-0 border-t border-border',
         'bg-surface-sunken px-5 py-4 sm:px-6',

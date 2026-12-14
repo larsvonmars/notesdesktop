@@ -34,6 +34,7 @@ import {
 import { Button } from '@/components/ui/Button'
 import { useToast } from '@/components/ToastProvider'
 import { ProgressBar } from '@/components/learn/LearnPrimitives'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { useLearning } from '@/lib/learn/context'
 import { createNote, getNote, type NoteSummary, type NoteType } from '@/lib/notes'
 import { getLastOpenedNote } from '@/lib/note-activity'
@@ -291,6 +292,7 @@ export default function HomeDashboard({
 }: HomeDashboardProps) {
   const { stats: learnStats, decks: learnDecks } = useLearning()
   const toast = useToast()
+  const isMobile = useIsMobile()
   const [now, setNow] = useState(() => new Date())
   const [captureText, setCaptureText] = useState('')
   const [isCapturing, setIsCapturing] = useState(false)
@@ -678,7 +680,7 @@ export default function HomeDashboard({
 
   return (
     <div className="h-full overflow-y-auto scroll-thin">
-      <div className="home-enter mx-auto w-full max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+      <div className="home-enter mx-auto w-full max-w-7xl px-4 pb-8 pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pb-12">
         <header>
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
             {formatHomeDate(now)}
@@ -719,12 +721,20 @@ export default function HomeDashboard({
             <kbd className="kbd hidden sm:inline-flex">{formatModShortcut('K')}</kbd>
           </button>
           {onOpenChat ? (
-            <button type="button" onClick={onOpenChat} className="glass-btn h-11 sm:h-9">
+            <button
+              type="button"
+              onClick={onOpenChat}
+              className="glass-btn hidden h-11 sm:inline-flex sm:h-9"
+            >
               <MessagesSquare size={14} />
               Chat
             </button>
           ) : null}
-          <button type="button" onClick={onOpenTasks} className="glass-btn h-11 sm:h-9">
+          <button
+            type="button"
+            onClick={onOpenTasks}
+            className="glass-btn hidden h-11 sm:inline-flex sm:h-9"
+          >
             <ListTodo size={14} />
             Planner
             {dueTodayCount > 0 && (
@@ -736,7 +746,7 @@ export default function HomeDashboard({
           <button
             type="button"
             onClick={onOpenLearn}
-            className="glass-btn h-11 justify-center gap-1.5 px-2 text-xs sm:h-9 sm:justify-start sm:gap-2 sm:px-3 sm:text-[13px]"
+            className="glass-btn hidden h-11 justify-center gap-1.5 px-2 text-xs sm:inline-flex sm:h-9 sm:justify-start sm:gap-2 sm:px-3 sm:text-[13px]"
           >
             <GraduationCap size={14} />
             Learn
@@ -788,7 +798,9 @@ export default function HomeDashboard({
               />
               <div className="mt-2.5 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[11px] text-muted">
-                  The first line becomes the title. Press {formatModShortcut('Enter')} to save.
+                  {isMobile
+                    ? 'The first line becomes the title. Tap Capture to save.'
+                    : `The first line becomes the title. Press ${formatModShortcut('Enter')} to save.`}
                 </p>
                 <Button
                   type="submit"
@@ -1305,7 +1317,7 @@ export default function HomeDashboard({
                         <button
                           type="button"
                           onClick={() => onCreateNote('bullet-journal')}
-                          className="focus-ring mt-3 rounded-lg text-xs font-medium text-accent hover:underline"
+                          className="focus-ring mt-3 inline-flex min-h-[44px] items-center rounded-lg px-3 text-xs font-medium text-accent hover:underline"
                         >
                           Open a journal
                         </button>
@@ -1367,7 +1379,7 @@ export default function HomeDashboard({
                     <button
                       type="button"
                       onClick={onCreateProject}
-                      className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-md border border-dashed border-border px-3 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-accent"
+                      className="focus-ring inline-flex h-11 items-center gap-1.5 rounded-md border border-dashed border-border px-3 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-accent sm:h-9"
                     >
                       <Plus size={12} />
                       New
@@ -1469,9 +1481,18 @@ export default function HomeDashboard({
               </section>
             )}
 
-            <p className="px-1 text-center text-[10px] leading-relaxed text-muted">
-              Tip: use <kbd className="kbd">{formatModShortcut('K')}</kbd> to search everything, or
-              open <FolderOpen size={10} className="inline align-[-1px]" /> Files for your documents.
+            <p className="px-1 text-center text-[11px] leading-relaxed text-muted">
+              {isMobile ? (
+                <>
+                  Tip: use Search for anything, or open{' '}
+                  <FolderOpen size={11} className="inline align-[-1px]" /> Files for your documents.
+                </>
+              ) : (
+                <>
+                  Tip: use <kbd className="kbd">{formatModShortcut('K')}</kbd> to search everything, or
+                  open <FolderOpen size={10} className="inline align-[-1px]" /> Files for your documents.
+                </>
+              )}
             </p>
           </div>
         </div>

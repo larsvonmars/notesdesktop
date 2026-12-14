@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Shared AI helpers for the Chat view.
  *
  * Web builds talk to the DeepSeek proxy and desktop builds use the Tauri
@@ -10,8 +10,26 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
 
+/** Base URL of the AI proxy (Cloudflare Worker), when one is configured. */
+export function getConfiguredAIProxyBase(): string {
+  return (process.env.NEXT_PUBLIC_AI_API_BASE_URL || '').trim()
+}
+
+/**
+ * Whether AI traffic should go through the HTTP proxy instead of the Tauri
+ * commands.
+ *
+ * The Tauri commands keep the key in the OS keychain, which Android/iOS do not
+ * provide (keyring falls back to an in-memory mock there). Building with
+ * `NEXT_PUBLIC_AI_API_BASE_URL` therefore always wins: the mobile app talks to
+ * the proxy, which holds the key server-side.
+ */
+export function shouldUseProxyTransport(): boolean {
+  return !isTauriRuntime() || getConfiguredAIProxyBase().length > 0
+}
+
 export function getWebAIEndpoint(path: string): string {
-  const baseUrl = (process.env.NEXT_PUBLIC_AI_API_BASE_URL || '').trim()
+  const baseUrl = getConfiguredAIProxyBase()
   if (!baseUrl) {
     return path
   }

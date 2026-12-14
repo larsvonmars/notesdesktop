@@ -16,6 +16,8 @@ export interface WorkspaceSwitcherProps {
   onNavigate: (view: WorkspaceView) => void
   /** Optional counters, e.g. pending Learn cards. */
   badges?: Partial<Record<WorkspaceView, string | number>>
+  /** Finger-sized trigger for the mobile drawer. */
+  large?: boolean
   className?: string
 }
 
@@ -30,6 +32,7 @@ export default function WorkspaceSwitcher({
   activeView,
   onNavigate,
   badges,
+  large = false,
   className = '',
 }: WorkspaceSwitcherProps) {
   const [open, setOpen] = useState(false)
@@ -67,7 +70,9 @@ export default function WorkspaceSwitcher({
   useEffect(() => {
     if (!open) return
     const frame = requestAnimationFrame(() => {
-      menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+      // Focus the menu container, not the first item: on touch, focusing a row
+      // paints a keyboard focus ring that reads as a selection.
+      menuRef.current?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
   }, [open])
@@ -78,7 +83,10 @@ export default function WorkspaceSwitcher({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((previous) => !previous)}
-        className="focus-ring flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-surface-solid px-2 text-left transition-colors hover:bg-surface-hover"
+        className={cn(
+          'focus-ring flex w-full min-w-0 items-center gap-2 rounded-md border border-border bg-surface-solid px-2 text-left transition-colors hover:bg-surface-hover',
+          large ? 'h-11' : 'h-9'
+        )}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Current workspace: ${current?.label ?? 'Workspace'}. Switch workspace`}
@@ -112,7 +120,8 @@ export default function WorkspaceSwitcher({
           ref={menuRef}
           role="menu"
           aria-label="Switch workspace"
-          className="glass-popover animate-rise-in absolute left-0 top-[calc(100%+6px)] z-[90] w-full min-w-[248px] p-1.5"
+          tabIndex={-1}
+          className="glass-popover animate-rise-in absolute left-0 top-[calc(100%+6px)] z-[90] w-full min-w-[248px] p-1.5 focus:outline-none"
         >
           <p className="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">
             Workspaces

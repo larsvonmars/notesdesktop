@@ -37,7 +37,14 @@ export default function ThemeToggle() {
   }, [isOpen])
 
   return (
-    <div ref={menuRef} className="fixed right-4 top-4 z-50">
+    <div
+      ref={menuRef}
+      className="fixed right-4 top-4 z-50"
+      style={{
+        top: 'calc(var(--space-4) + var(--sat))',
+        right: 'calc(var(--space-4) + var(--sar))',
+      }}
+    >
       <button
         onClick={() => setIsOpen((previous) => !previous)}
         className="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-surface-solid text-muted transition-colors duration-150 hover:bg-surface-hover hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:h-9 sm:w-9"

@@ -127,7 +127,7 @@ function LearnShell({
   return (
     <>
       <div className="h-full min-h-0 overflow-y-auto scroll-thin">
-        <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:pb-12">
+        <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 sm:px-6 sm:pt-5 lg:px-8 lg:pb-12">
             <header className="mb-4 animate-rise-in">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
@@ -372,7 +372,7 @@ function EditDeckModal({
                   aria-label={option.label}
                   aria-pressed={color === option.value}
                   className={cn(
-                    'flex h-8 w-8 items-center justify-center rounded-full transition-transform',
+                    'deck-color-swatch flex h-10 w-10 items-center justify-center rounded-full transition-transform sm:h-8 sm:w-8',
                     option.dot,
                     color === option.value
                       ? 'scale-110 ring-2 ring-accent ring-offset-2 ring-offset-[var(--surface-solid)]'

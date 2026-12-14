@@ -66,6 +66,7 @@ import {
 } from '@/lib/editor/slashCommands'
 import { getTopLevelBlock } from '@/lib/editor/blockTools'
 import { getElementText, getTextOffsetInBlock } from '@/lib/editor/textOffsets'
+import { useBackHandler } from '@/lib/mobile/useBackHandler'
 
 const ICONS: Record<SlashCommandId, LucideIcon> = {
   paragraph: Pilcrow,
@@ -284,6 +285,13 @@ const SlashMenu = forwardRef<SlashMenuHandle, SlashMenuProps>(function SlashMenu
 
   const [menu, setMenu] = useState<SlashMenuState | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
+
+  // Android back dismisses the block picker instead of leaving the note.
+  useBackHandler(() => {
+    if (!menu) return false
+    setMenu(null)
+    return true
+  }, Boolean(menu))
 
   disabledRef.current = disabled
   pickersRef.current = pickers

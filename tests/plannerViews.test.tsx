@@ -139,7 +139,6 @@ describe('Planner views render', () => {
           onToggleComplete={noop}
           onToggleStar={noop}
           onDeleteTask={noop}
-          onQuickAdd={noop}
           onNewTask={noop}
         />
       </ToastProvider>,
@@ -149,25 +148,27 @@ describe('Planner views render', () => {
     expect(html).toContain('High')
   })
 
-  it('defaults the task list to the to-do status filter', () => {
+  it('offers a clear-filters action when the filtered list is empty', () => {
     const html = renderToStaticMarkup(
       <ToastProvider>
         <TaskListView
-          tasks={[task]}
+          tasks={[]}
           projects={[project]}
           notes={[]}
           recurrencePatterns={[]}
+          totalCount={3}
+          hasActiveFilters
+          onClearFilters={noop}
           onOpenTask={noop}
           onEditTask={noop}
           onToggleComplete={noop}
           onToggleStar={noop}
           onDeleteTask={noop}
-          onQuickAdd={noop}
           onNewTask={noop}
         />
       </ToastProvider>,
     )
-    expect(html).not.toContain('Write introduction')
+    expect(html).toContain('No tasks match these filters')
     expect(html).toContain('Clear filters')
   })
 

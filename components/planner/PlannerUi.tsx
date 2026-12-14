@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Search, type LucideIcon } from 'lucide-react'
 import type { Task, TaskPriority, TaskStatus } from '@/lib/tasks'
 
@@ -124,15 +124,18 @@ export function SectionCardHeader({
   title,
   subtitle,
   actions,
+  stackOnMobile = false,
 }: {
   icon?: LucideIcon
   tone?: 'accent' | 'success' | 'warning' | 'danger' | 'muted'
   title: ReactNode
   subtitle?: ReactNode
   actions?: ReactNode
+  /** Let a long subtitle keep the full width on phones; actions wrap below. */
+  stackOnMobile?: boolean
 }) {
   return (
-    <div className="pl-card-header">
+    <div className={`pl-card-header ${stackOnMobile ? 'max-sm:flex-wrap' : ''}`}>
       {icon && <IconTile icon={icon} tone={tone} />}
       <div className="min-w-0 flex-1">
         <h2 className="font-display text-[14px] font-semibold tracking-[-0.01em] text-foreground">
@@ -140,7 +143,15 @@ export function SectionCardHeader({
         </h2>
         {subtitle && <p className="mt-0.5 text-[11px] leading-4 text-muted">{subtitle}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+      {actions && (
+        <div
+          className={`flex shrink-0 items-center gap-1.5 ${
+            stackOnMobile ? 'max-sm:w-full max-sm:justify-end max-sm:pt-1' : ''
+          }`}
+        >
+          {actions}
+        </div>
+      )}
     </div>
   )
 }
@@ -167,7 +178,7 @@ export function StatCard({
         <div className="min-w-0">
           <p className="pl-eyebrow">{label}</p>
           <p className="pl-stat-value mt-1.5">{value}</p>
-          {caption && <p className="mt-1 truncate text-[11px] leading-4 text-muted">{caption}</p>}
+          {caption && <p className="mt-1 text-[11px] leading-4 text-muted">{caption}</p>}
         </div>
         <IconTile icon={icon} tone={tone} />
       </div>
@@ -285,34 +296,58 @@ export function SegmentedTabs<T extends string>({
   onChange,
   ariaLabel,
   className = '',
+  fade = true,
 }: {
   options: SegmentOption<T>[]
   value: T
   onChange: (value: T) => void
   ariaLabel: string
   className?: string
+  /** Set false when the caller already supplies its own edge fade. */
+  fade?: boolean
 }) {
-  return (
-    <div className={`segmented ${className}`} role="tablist" aria-label={ariaLabel}>
-      {options.map(({ key, label, icon: Icon, count }) => (
-        <button
-          key={key}
-          type="button"
-          role="tab"
-          aria-selected={value === key}
-          data-active={value === key}
-          onClick={() => onChange(key)}
-          className="segmented-item h-8 gap-1.5 px-3 text-[12px]"
-        >
-          {Icon && <Icon size={13} />}
-          {label}
-          {typeof count === 'number' && (
-            <span className="tabular-nums opacity-60">{count}</span>
-          )}
-        </button>
-      ))}
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const container = scrollRef.current
+    if (!container) return
+    const active = container.querySelector<HTMLElement>('[data-active="true"]')
+    if (!active) return
+    const containerRect = container.getBoundingClientRect()
+    const activeRect = active.getBoundingClientRect()
+    const next =
+      container.scrollLeft +
+      (activeRect.left - containerRect.left) -
+      (container.clientWidth - activeRect.width) / 2
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    container.scrollTo({ left: Math.max(0, next), behavior: reduceMotion ? 'auto' : 'smooth' })
+  }, [value])
+
+  const tabs = (
+    <div ref={scrollRef} className="scroll-x -mx-1 max-w-full px-1">
+      <div className={`segmented shrink-0 ${className}`} role="tablist" aria-label={ariaLabel}>
+        {options.map(({ key, label, icon: Icon, count }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={value === key}
+            data-active={value === key}
+            onClick={() => onChange(key)}
+            className="segmented-item h-9 shrink-0 gap-1.5 px-3 text-[12px]"
+          >
+            {Icon && <Icon size={13} />}
+            {label}
+            {typeof count === 'number' && (
+              <span className="tabular-nums opacity-60">{count}</span>
+            )}
+          </button>
+        ))}
+      </div>
     </div>
   )
+
+  return fade ? <div className="pl-scroll-fade">{tabs}</div> : tabs
 }
 
 /** Slim horizontal bar that replaces stacked filter panels and button lists. */
