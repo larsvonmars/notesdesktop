@@ -136,11 +136,35 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}\n\n[... truncated]` : text
 }
 
+function pad2(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+/** IANA zone of the device; falls back to UTC when Intl exposes none. */
+function deviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
+
+/** Calendar date in the device's local timezone, as YYYY-MM-DD. */
+function formatLocalDate(value: Date): string {
+  return `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-${pad2(value.getDate())}`
+}
+
+/**
+ * Format a timestamp in the user's local timezone (YYYY-MM-DD HH:mm), matching
+ * how the app's planner UI displays note, task and event times. Tool outputs
+ * must never show UTC, otherwise the model sees dates that disagree with the
+ * local date supplied by the system reminder.
+ */
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toISOString().slice(0, 16).replace('T', ' ')
+  return `${formatLocalDate(date)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
 }
 
 async function nameLookups() {
@@ -176,7 +200,13 @@ function summariseTask(task: Task): string {
     `  status: ${task.status}`,
     `  priority: ${task.priority}`,
   ]
-  if (task.due_date) bits.push(`  due: ${formatDate(task.due_date)}`)
+  if (task.due_date) {
+    bits.push(
+      task.due_all_day
+        ? `  due: ${formatDate(task.due_date).slice(0, 10)} (all day)`
+        : `  due: ${formatDate(task.due_date)}`,
+    )
+  }
   if (task.description) bits.push(`  notes: ${task.description.slice(0, 200)}`)
   return bits.join('\n')
 }
@@ -296,13 +326,22 @@ function summariseTimetableEntry(entry: TimetableEntry): string {
     .join('\n')
 }
 
-/** Parse YYYY-MM-DD (at `fallbackHour`) or any Date-compatible timestamp. */
+/** Parse YYYY-MM-DD (at `fallbackHour` local time) or any Date-compatible timestamp. */
 function parseDateTime(value: unknown, fallbackHour = 9): Date | null {
   const raw = str(value)
   if (!raw) return null
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    const date = new Date(`${raw}T${String(fallbackHour).padStart(2, '0')}:00:00`)
-    return Number.isNaN(date.getTime()) ? null : date
+    const [year, month, day] = raw.split('-').map(Number)
+    const date = new Date(year, month - 1, day, fallbackHour, 0, 0, 0)
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.getFullYear() !== year ||
+      date.getMonth() !== month - 1 ||
+      date.getDate() !== day
+    ) {
+      return null
+    }
+    return date
   }
   const date = new Date(raw)
   return Number.isNaN(date.getTime()) ? null : date
@@ -511,19 +550,26 @@ const getCurrentDate: ChatToolSpec = {
     },
   },
   execute: async (args) => {
-    const timezone = str(args.timezone)
+    const requestedTimeZone = str(args.timezone)
     const now = new Date()
-    let local = now.toString()
+    const fallbackTimeZone = deviceTimeZone()
+    let timeZone = requestedTimeZone || fallbackTimeZone
+    let local: string
+    let weekday: string
     try {
-      local = now.toLocaleString('en-US', timezone ? { timeZone: timezone } : undefined)
+      local = now.toLocaleString('en-US', { timeZone })
+      weekday = now.toLocaleDateString('en-US', { weekday: 'long', timeZone })
     } catch {
       // Unknown timezone → keep the device representation.
+      timeZone = fallbackTimeZone
+      local = now.toLocaleString('en-US', { timeZone })
+      weekday = now.toLocaleDateString('en-US', { weekday: 'long', timeZone })
     }
     return JSON.stringify({
       iso: now.toISOString(),
       local,
-      weekday: now.toLocaleDateString('en-US', { weekday: 'long' }),
-      timezone: timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+      weekday,
+      timezone: timeZone,
     })
   },
 }
@@ -1132,10 +1178,22 @@ const createTaskTool: ChatToolSpec = {
 
     const dueDateRaw = str(args.dueDate)
     let dueDate: Date | undefined
+    let dueAllDay = false
     if (dueDateRaw) {
-      const parsed = new Date(dueDateRaw.length === 10 ? `${dueDateRaw}T09:00:00` : dueDateRaw)
-      if (Number.isNaN(parsed.getTime())) return `Error: could not parse due date "${dueDateRaw}".`
-      dueDate = parsed
+      // The task form treats a date without a time as an all-day task anchored
+      // at local midnight; mirror that convention here.
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dueDateRaw)) {
+        const parsed = parseDateTime(dueDateRaw, 0)
+        if (!parsed) return `Error: could not parse due date "${dueDateRaw}".`
+        dueDate = parsed
+        dueAllDay = true
+      } else {
+        const parsed = new Date(dueDateRaw)
+        if (Number.isNaN(parsed.getTime())) {
+          return `Error: could not parse due date "${dueDateRaw}".`
+        }
+        dueDate = parsed
+      }
     }
 
     const priority = TASK_PRIORITIES.includes(str(args.priority) as TaskPriority)
@@ -1155,13 +1213,17 @@ const createTaskTool: ChatToolSpec = {
     const task = await createTask(title, {
       description: str(args.description) || undefined,
       dueDate,
+      dueAllDay,
       priority,
       projectId: projectId ?? undefined,
       noteId: noteId ?? undefined,
     })
 
     notifyPlannerDataChanged()
-    return `Created task "${task.title}" [id: ${task.id}]${dueDate ? ` due ${formatDate(dueDate.toISOString())}` : ''}.`
+    const dueLabel = dueDate
+      ? ` due ${dueAllDay ? formatLocalDate(dueDate) : formatDate(dueDate.toISOString())}`
+      : ''
+    return `Created task "${task.title}" [id: ${task.id}]${dueLabel}.`
   },
 }
 
@@ -1859,7 +1921,7 @@ const createBulletJournalNoteTool: ChatToolSpec = {
     const rawEntries = Array.isArray(args.entries)
       ? (args.entries as Record<string, unknown>[])
       : []
-    const today = new Date().toISOString().slice(0, 10)
+    const today = formatLocalDate(new Date())
     const validSignifiers = ['task', 'event', 'note', 'completed', 'migrated', 'scheduled', 'irrelevant']
     const entries = rawEntries
       .map((entry, index) => {
@@ -2045,10 +2107,17 @@ const updateTaskTool: ChatToolSpec = {
     if (dueDate) {
       if (dueDate.toLowerCase() === 'none') {
         updates.due_date = null
+        updates.due_all_day = false
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+        const parsed = parseDateTime(dueDate, 0)
+        if (!parsed) return `Error: could not parse due date "${dueDate}".`
+        updates.due_date = parsed.toISOString()
+        updates.due_all_day = true
       } else {
         const parsed = parseDateTime(dueDate)
         if (!parsed) return `Error: could not parse due date "${dueDate}".`
         updates.due_date = parsed.toISOString()
+        updates.due_all_day = false
       }
     }
     if (typeof args.starred === 'boolean') updates.is_starred = args.starred

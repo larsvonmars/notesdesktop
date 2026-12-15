@@ -506,7 +506,7 @@ describe('chat engine context replay and DeepSeek features', () => {
     expect(events.slice(0, 2)).toEqual(['start:get_current_date', 'start:list_folders'])
   })
 
-  it('drops server web tools when a specific tool is forced', async () => {
+  it('keeps the complete tool list when a specific tool is forced', async () => {
     completionMock.mockResolvedValue({ content: 'Done.', reasoning: '', toolCalls: [] })
 
     await runChatTurn({
@@ -516,7 +516,16 @@ describe('chat engine context replay and DeepSeek features', () => {
       forcedTool: 'search_notes',
     })
 
-    const payload = completionMock.mock.calls[0][0] as { tools?: Array<{ type: string }> }
-    expect(payload.tools?.some((tool) => tool.type === 'deepseek_web_search')).toBe(false)
+    const payload = completionMock.mock.calls[0][0] as {
+      tools?: Array<{ type: string; function?: { name: string } }>
+    }
+    const names = new Set(
+      (payload.tools ?? []).map((tool) => tool.function?.name ?? tool.type),
+    )
+    expect(names.has('search_notes')).toBe(true)
+    expect(names.has('create_task')).toBe(true)
+    expect(names.has('delegate_subtask')).toBe(true)
+    expect(names.has('deepseek_web_search')).toBe(true)
+    expect(names.has('deepseek_read_url')).toBe(true)
   })
 })

@@ -204,6 +204,8 @@ export function buildOpenAIMessages(
   options: {
     focus?: ChatFocusContext | null
     reminder?: string | null
+    /** Location/timezone marker included in generated latest-reminder lines. */
+    location?: string
     /**
      * Emit a `latest_reminder` before every user message. Replaying earlier
      * reminders keeps the request prefix stable and improves cache hits.
@@ -262,6 +264,7 @@ export function buildOpenAIMessages(
             role: 'latest_reminder',
             content: buildLatestReminder({
               now: Number.isNaN(createdAt.getTime()) ? new Date() : createdAt,
+              location: options.location,
             }),
           })
         }
@@ -415,6 +418,15 @@ Available tool groups: ${CHAT_TOOL_GROUP_NAMES.join(', ')}.`,
 
       return result.text.trim() || '(Sub-agent finished but returned no text.)'
     },
+  }
+}
+
+/** IANA zone of the device the chat runs on (fallback UTC). */
+function getDeviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
   }
 }
 
@@ -723,19 +735,20 @@ export async function runChatTurn(options: RunChatTurnOptions): Promise<ChatTurn
   const ctx: ChatToolContext = { userId, signal }
 
   const tools: Record<string, ChatToolSpec> = { ...BASE_CHAT_TOOLS }
-  if (agentMode) {
-    tools.delegate_subtask = createDelegateTool(ctx, signal)
-  }
+  // The complete tool list is always visible so the model can pick the right
+  // tool in both chat and agent mode, and regardless of a forced tool.
+  tools.delegate_subtask = createDelegateTool(ctx, signal)
 
   const validForcedTool =
     !agentMode && forcedTool && tools[forcedTool] ? forcedTool : null
-  // Named tool_choice and server web tools do not mix; drop web tools when the
-  // user pinned a specific local tool.
-  const webTools = options.enableWebTools !== false && !validForcedTool
+  // Keep the native server web tools in the list even when a local tool is
+  // pinned: the model should always see the whole tool catalogue.
+  const webTools = options.enableWebTools !== false
 
   return runConversation({
     history: buildOpenAIMessages(messages, {
       focus,
+      location: getDeviceTimeZone(),
       includeReminders: true,
     }),
     system: agentMode ? AGENT_SYSTEM_PROMPT : CHAT_SYSTEM_PROMPT,
